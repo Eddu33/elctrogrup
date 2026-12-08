@@ -7,6 +7,7 @@ import {
   Users,
   Settings,
   Package,
+  FileSpreadsheet,
   Plus,
   ArrowRight,
   ExternalLink,
@@ -113,8 +114,8 @@ export default function HomePage() {
         </Link>
       </div>
 
-      {/* 4 Feature Action Cards matching Screenshot 3 */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+      {/* Feature Action Cards matching Screenshot 3 */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
         {/* Mi catálogo */}
         <Link
           href="/materiales"
@@ -125,10 +126,27 @@ export default function HomePage() {
           </div>
           <div className="flex-1">
             <div className="flex items-center justify-between">
-              <h3 className="font-bold text-sm text-neutral-900">Mi catálogo</h3>
+              <h3 className="font-bold text-sm text-neutral-900">Materiales</h3>
               <span className="text-neutral-400 group-hover:text-neutral-800 transition-colors">↗</span>
             </div>
-            <p className="text-xs text-neutral-500 mt-0.5">Tareas, materiales y precios</p>
+            <p className="text-xs text-neutral-500 mt-0.5">Catálogo y precios en USD</p>
+          </div>
+        </Link>
+
+        {/* Servicios 2026 (Excel Clon) */}
+        <Link
+          href="/servicios"
+          className="group bg-white rounded-xl p-4 border border-neutral-200 hover:border-amber-400 hover:shadow-md transition-all flex items-start space-x-3"
+        >
+          <div className="p-2 rounded-lg bg-amber-50 text-amber-700 group-hover:bg-amber-100 transition-colors">
+            <FileSpreadsheet className="w-5 h-5" />
+          </div>
+          <div className="flex-1">
+            <div className="flex items-center justify-between">
+              <h3 className="font-bold text-sm text-neutral-900">Servicios 2026</h3>
+              <span className="text-neutral-400 group-hover:text-neutral-800 transition-colors">↗</span>
+            </div>
+            <p className="text-xs text-neutral-500 mt-0.5">Planilla Excel editable</p>
           </div>
         </Link>
 

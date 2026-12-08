@@ -101,9 +101,38 @@ model CompanySettings {
   address        String?  @default("Córdoba, Argentina")
   brandColor     String   @default("#EAB308")
   logoUrl        String?
-  dollarRate     Float    @default(1250) // Dólar de referencia actual
+  dollarRate     Float    @default(1570) // Dólar de referencia actual
   dollarSource   String?  @default("blue")
+  priceDate      String?  @default("15/11/2026")
   pdfHeaderNotes String?
   pdfFooterNotes String?  @default("Presupuesto válido por 15 días. Precios sujetos a variación del dólar.")
   updatedAt      DateTime @updatedAt
+}
+
+model ServiceItem {
+  id             String   @id @default(cuid())
+  order          Int      @default(0)
+  category       String
+  name           String
+  unit           String   @default("servicio")
+  priceUSD       Float    @default(0)
+  priceARS       Float    @default(0)
+  priceAltUSD    Float?   // Ej: Bandeja altura > 3m
+  priceAltARS    Float?
+  priceLabel     String?  // Ej: "ALTURA < 3 m"
+  priceAltLabel  String?  // Ej: "ALTURA > 3 m"
+  specifications String?
+  colorTag       String?  @default("green") // green, dark_green, peach, black
+  active         Boolean  @default(true)
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+}
+
+model TariffRule {
+  id        String   @id @default(cuid())
+  order     Int      @default(0)
+  text      String
+  color     String   @default("#C6E0B4")
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
 }

@@ -78,24 +78,40 @@ export async function POST(request: Request) {
         email: email || 'contacto@electrogroup.com.ar',
         address: address || 'Córdoba, Argentina',
         brandColor: brandColor || '#EAB308',
-        dollarRate: rateNum || 1250,
+        dollarRate: rateNum || 1570,
         dollarSource: dollarSource || 'blue',
         pdfFooterNotes: pdfFooterNotes || 'Presupuesto válido por 15 días.',
       },
     });
 
-    // If dollarRate changed and updateMaterials is true, recalculate all material ARS prices
+    // If dollarRate changed and updateMaterials is true, recalculate all material & service ARS prices
     if (rateNum && updateMaterials) {
-      const allMaterials = await prisma.material.findMany();
-      for (const mat of allMaterials) {
-        if (mat.priceUSD > 0) {
-          const newPriceARS = Math.round(mat.priceUSD * rateNum);
-          await prisma.material.update({
-            where: { id: mat.id },
-            data: { priceARS: newPriceARS },
+      const [allMaterials, allServices] = await Promise.all([
+        prisma.material.findMany(),
+        prisma.serviceItem.findMany(),
+      ]);
+
+      await Promise.all([
+        ...allMaterials.map((mat) =>
+          mat.priceUSD > 0
+            ? prisma.material.update({
+                where: { id: mat.id },
+                data: { priceARS: Math.round(mat.priceUSD * rateNum) },
+              })
+            : Promise.resolve()
+        ),
+        ...allServices.map((srv) => {
+          const newARS = Math.round(srv.priceUSD * rateNum * 100) / 100;
+          const newAltARS =
+            srv.priceAltUSD !== null && srv.priceAltUSD !== undefined
+              ? Math.round(srv.priceAltUSD * rateNum * 100) / 100
+              : null;
+          return prisma.serviceItem.update({
+            where: { id: srv.id },
+            data: { priceARS: newARS, priceAltARS: newAltARS },
           });
-        }
-      }
+        }),
+      ]);
     }
 
     return NextResponse.json(settings);

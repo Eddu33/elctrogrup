@@ -10,6 +10,7 @@ import {
   Settings,
   Zap,
   Package,
+  FileSpreadsheet,
   TrendingUp,
   RefreshCw,
   X,
@@ -18,9 +19,9 @@ import {
 
 export default function Navbar() {
   const pathname = usePathname();
-  const [dollarRate, setDollarRate] = useState<number>(1250);
+  const [dollarRate, setDollarRate] = useState<number>(1570);
   const [showDollarModal, setShowDollarModal] = useState(false);
-  const [newRate, setNewRate] = useState<string>('1250');
+  const [newRate, setNewRate] = useState<string>('1570');
   const [loadingRate, setLoadingRate] = useState(false);
   const [syncStatus, setSyncStatus] = useState<'synced' | 'saving' | 'offline'>('synced');
   const [companyName, setCompanyName] = useState('ELECTRO GROUP');
@@ -28,6 +29,14 @@ export default function Navbar() {
 
   useEffect(() => {
     fetchSettings();
+    const handleDollarEvent = (e: any) => {
+      if (e.detail) {
+        setDollarRate(e.detail);
+        setNewRate(String(e.detail));
+      }
+    };
+    window.addEventListener('dollarRateUpdated', handleDollarEvent);
+    return () => window.removeEventListener('dollarRateUpdated', handleDollarEvent);
   }, []);
 
   const fetchSettings = async () => {
@@ -90,8 +99,9 @@ export default function Navbar() {
   const navLinks = [
     { href: '/', label: 'Inicio', icon: Home },
     { href: '/presupuestos', label: 'Mis Presupuestos', icon: FileText },
+    { href: '/servicios', label: 'Servicios 2026', icon: FileSpreadsheet },
+    { href: '/materiales', label: 'Materiales', icon: Package },
     { href: '/clientes', label: 'Clientes', icon: Users },
-    { href: '/materiales', label: 'Catálogo de Materiales', icon: Package },
     { href: '/configuracion', label: 'Ajustes', icon: Settings },
   ];
 

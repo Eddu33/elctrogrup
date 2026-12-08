@@ -27,7 +27,8 @@ function NuevoPresupuestoContent() {
 
   const [clients, setClients] = useState<any[]>([]);
   const [materialsCatalog, setMaterialsCatalog] = useState<any[]>([]);
-  const [dollarRate, setDollarRate] = useState<number>(1250);
+  const [servicesCatalog, setServicesCatalog] = useState<any[]>([]);
+  const [dollarRate, setDollarRate] = useState<number>(1570);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
 
@@ -73,9 +74,11 @@ function NuevoPresupuestoContent() {
   const [discountPercent, setDiscountPercent] = useState(0);
   const [taxPercent, setTaxPercent] = useState(0);
 
-  // Material selector modal or dropdown
+  // Material & Service selector dropdowns
   const [materialSearch, setMaterialSearch] = useState('');
   const [activeMaterialRowIndex, setActiveMaterialRowIndex] = useState<number | null>(null);
+  const [serviceSearch, setServiceSearch] = useState('');
+  const [activeServiceRowIndex, setActiveServiceRowIndex] = useState<number | null>(null);
 
   useEffect(() => {
     fetchInitialData();
@@ -83,10 +86,11 @@ function NuevoPresupuestoContent() {
 
   const fetchInitialData = async () => {
     try {
-      const [resConfig, resClients, resMaterials] = await Promise.all([
+      const [resConfig, resClients, resMaterials, resServicios] = await Promise.all([
         fetch('/api/configuracion'),
         fetch('/api/clientes'),
         fetch('/api/materiales'),
+        fetch('/api/servicios'),
       ]);
 
       if (resConfig.ok) {
@@ -107,6 +111,10 @@ function NuevoPresupuestoContent() {
       }
       if (resMaterials.ok) {
         setMaterialsCatalog(await resMaterials.json());
+      }
+      if (resServicios.ok) {
+        const sData = await resServicios.json();
+        setServicesCatalog(sData.items || []);
       }
     } catch (err) {
       console.error(err);
@@ -216,6 +224,27 @@ function NuevoPresupuestoContent() {
       updated[index].subtotal = q * p;
     }
     setBudgetLabors(updated);
+  };
+
+  const handleSelectServiceFromTariff = (srv: any, index: number, useAlt = false) => {
+    const updated = [...budgetLabors];
+    const unitPrice = useAlt && srv.priceAltARS
+      ? Math.round(srv.priceAltUSD * dollarRate)
+      : srv.priceUSD > 0
+      ? Math.round(srv.priceUSD * dollarRate)
+      : srv.priceARS;
+    const qty = parseFloat(updated[index].quantity) || 1;
+    const suffix = useAlt && srv.priceAltLabel ? ` (${srv.priceAltLabel})` : srv.priceLabel ? ` (${srv.priceLabel})` : '';
+
+    updated[index] = {
+      ...updated[index],
+      description: `${srv.name}${suffix}`,
+      unit: srv.unit || 'servicio',
+      unitPrice,
+      subtotal: qty * unitPrice,
+    };
+    setBudgetLabors(updated);
+    setActiveServiceRowIndex(null);
   };
 
   // Subtotals and totals
@@ -653,17 +682,90 @@ function NuevoPresupuestoContent() {
               key={index}
               className="bg-neutral-50/70 border border-neutral-200 rounded-xl p-3.5 grid grid-cols-1 md:grid-cols-12 gap-3 items-center"
             >
-              <div className="md:col-span-5">
+              <div className="md:col-span-5 relative">
                 <label className="block text-[11px] font-semibold text-neutral-600 mb-1">
                   Descripción del Trabajo
                 </label>
-                <input
-                  type="text"
-                  value={labor.description}
-                  onChange={(e) => handleLaborChange(index, 'description', e.target.value)}
-                  placeholder="Ej: Montaje y cableado de tablero seccional"
-                  className="w-full px-3 py-1.5 border border-neutral-300 rounded-lg text-xs font-semibold text-neutral-900 bg-white"
-                />
+                <div className="flex space-x-1.5">
+                  <input
+                    type="text"
+                    value={labor.description}
+                    onChange={(e) => handleLaborChange(index, 'description', e.target.value)}
+                    placeholder="Seleccionar de Servicios 2026 o escribir..."
+                    className="w-full px-3 py-1.5 border border-neutral-300 rounded-lg text-xs font-semibold text-neutral-900 bg-white"
+                  />
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setActiveServiceRowIndex(
+                        activeServiceRowIndex === index ? null : index
+                      )
+                    }
+                    className="px-2.5 py-1.5 bg-amber-100 hover:bg-amber-200 text-amber-900 rounded-lg text-xs font-bold whitespace-nowrap"
+                    title="Elegir desde la planilla Servicios 2026"
+                  >
+                    Servicios ▾
+                  </button>
+                </div>
+
+                {activeServiceRowIndex === index && (
+                  <div className="absolute z-30 left-0 right-0 mt-1 bg-white border border-neutral-300 rounded-xl shadow-xl p-3 max-h-64 overflow-y-auto">
+                    <input
+                      type="text"
+                      value={serviceSearch}
+                      onChange={(e) => setServiceSearch(e.target.value)}
+                      placeholder="Buscar servicio (ej: boca, tablero, pilar, bandeja)..."
+                      className="w-full px-2.5 py-1.5 border border-neutral-300 rounded-lg text-xs mb-2"
+                      autoFocus
+                    />
+                    <div className="divide-y divide-neutral-100">
+                      {servicesCatalog
+                        .filter(
+                          (s) =>
+                            s.name.toLowerCase().includes(serviceSearch.toLowerCase()) ||
+                            s.category.toLowerCase().includes(serviceSearch.toLowerCase())
+                        )
+                        .map((s) => (
+                          <div
+                            key={s.id}
+                            className="py-1.5 px-2 hover:bg-amber-50 rounded text-xs flex items-center justify-between gap-2"
+                          >
+                            <button
+                              type="button"
+                              onClick={() => handleSelectServiceFromTariff(s, index, false)}
+                              className="text-left flex-1"
+                            >
+                              <div className="font-semibold text-neutral-900 leading-snug">
+                                {s.name}
+                              </div>
+                              <span className="text-[10px] text-neutral-500">
+                                {s.category} · {s.unit}
+                              </span>
+                            </button>
+                            <div className="flex items-center space-x-1 shrink-0">
+                              <button
+                                type="button"
+                                onClick={() => handleSelectServiceFromTariff(s, index, false)}
+                                className="px-2 py-1 bg-amber-100 hover:bg-amber-200 rounded font-bold text-amber-900 text-[11px]"
+                              >
+                                ${Math.round(s.priceUSD * dollarRate).toLocaleString('es-AR')}
+                              </button>
+                              {s.priceAltUSD !== null && (
+                                <button
+                                  type="button"
+                                  onClick={() => handleSelectServiceFromTariff(s, index, true)}
+                                  className="px-2 py-1 bg-orange-100 hover:bg-orange-200 rounded font-bold text-orange-900 text-[11px]"
+                                  title={s.priceAltLabel || 'Altura > 3m'}
+                                >
+                                  &gt;3m: ${Math.round(s.priceAltUSD * dollarRate).toLocaleString('es-AR')}
+                                </button>
+                              )}
+                            </div>
+                          </div>
+                        ))}
+                    </div>
+                  </div>
+                )}
               </div>
 
               <div className="md:col-span-2">
@@ -676,9 +778,15 @@ function NuevoPresupuestoContent() {
                   className="w-full px-3 py-1.5 border border-neutral-300 rounded-lg text-xs font-semibold text-neutral-900 bg-white"
                 >
                   <option value="global">Global</option>
+                  <option value="servicio">Servicio</option>
+                  <option value="boca">Boca</option>
                   <option value="bocas">Bocas</option>
-                  <option value="horas">Horas</option>
+                  <option value="metro">Metro</option>
                   <option value="metros">Metros</option>
+                  <option value="cada 5m">Cada 5m</option>
+                  <option value="hora">Hora</option>
+                  <option value="horas">Horas</option>
+                  <option value="día">Día</option>
                 </select>
               </div>
 
