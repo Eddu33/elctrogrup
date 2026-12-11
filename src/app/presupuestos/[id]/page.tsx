@@ -21,8 +21,15 @@ import {
   MessageCircle,
   TrendingUp,
   ShoppingCart,
+  Edit2,
 } from 'lucide-react';
 import { formatARS, formatUSD, formatDate } from '@/lib/utils';
+import {
+  getLocalPresupuestoById,
+  updateLocalPresupuesto,
+  duplicateLocalPresupuesto,
+  deleteLocalPresupuesto,
+} from '@/lib/localStore';
 import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
 
@@ -44,6 +51,18 @@ export default function PresupuestoDetailPage({
 
   const fetchPresupuestoAndSettings = async () => {
     try {
+      if (params.id.startsWith('local-')) {
+        const localItem = getLocalPresupuestoById(params.id);
+        setPresupuesto(localItem);
+        try {
+          const resS = await fetch('/api/configuracion');
+          if (resS.ok) setCompanySettings(await resS.json());
+        } catch {
+          // ignore
+        }
+        return;
+      }
+
       const [resP, resS] = await Promise.all([
         fetch(`/api/presupuestos/${params.id}`),
         fetch('/api/configuracion'),
@@ -51,12 +70,15 @@ export default function PresupuestoDetailPage({
 
       if (resP.ok) {
         setPresupuesto(await resP.json());
+      } else {
+        setPresupuesto(getLocalPresupuestoById(params.id));
       }
       if (resS.ok) {
         setCompanySettings(await resS.json());
       }
     } catch (err) {
       console.error(err);
+      setPresupuesto(getLocalPresupuestoById(params.id));
     } finally {
       setLoading(false);
     }
@@ -65,6 +87,11 @@ export default function PresupuestoDetailPage({
   const handleStatusChange = async (newStatus: string) => {
     setUpdatingStatus(true);
     try {
+      if (params.id.startsWith('local-')) {
+        const updated = updateLocalPresupuesto(params.id, { status: newStatus });
+        if (updated) setPresupuesto(updated);
+        return;
+      }
       const res = await fetch(`/api/presupuestos/${params.id}`, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
@@ -82,6 +109,11 @@ export default function PresupuestoDetailPage({
 
   const handleDuplicate = async () => {
     try {
+      if (params.id.startsWith('local-')) {
+        const copy = duplicateLocalPresupuesto(params.id);
+        if (copy) router.push(`/presupuestos/${copy.id}`);
+        return;
+      }
       const res = await fetch(`/api/presupuestos/${params.id}/duplicar`, {
         method: 'POST',
       });
@@ -97,6 +129,11 @@ export default function PresupuestoDetailPage({
   const handleDelete = async () => {
     if (!confirm('¿Estás seguro de que deseas eliminar este presupuesto?')) return;
     try {
+      if (params.id.startsWith('local-')) {
+        deleteLocalPresupuesto(params.id);
+        router.push('/presupuestos');
+        return;
+      }
       const res = await fetch(`/api/presupuestos/${params.id}`, {
         method: 'DELETE',
       });
@@ -401,6 +438,8 @@ export default function PresupuestoDetailPage({
                 ? 'bg-emerald-100 text-emerald-800 border-emerald-300'
                 : presupuesto.status === 'Enviado'
                 ? 'bg-blue-100 text-blue-800 border-blue-300'
+                : presupuesto.status === 'Rechazado'
+                ? 'bg-red-100 text-red-800 border-red-300'
                 : 'bg-neutral-100 text-neutral-800 border-neutral-300'
             }`}
           >
@@ -409,6 +448,15 @@ export default function PresupuestoDetailPage({
             <option value="Aprobado">Aprobado</option>
             <option value="Rechazado">Rechazado</option>
           </select>
+
+          {/* Edit / Modify Button */}
+          <Link
+            href={`/presupuestos/${presupuesto.id}/editar`}
+            className="px-4 py-2 bg-neutral-900 hover:bg-neutral-800 text-white font-bold rounded-xl text-xs flex items-center space-x-1.5 shadow-sm transition-colors"
+          >
+            <Edit2 className="w-3.5 h-3.5" />
+            <span>Modificar</span>
+          </Link>
 
           {/* PDF Button */}
           <button

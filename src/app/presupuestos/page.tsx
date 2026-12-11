@@ -5,52 +5,70 @@ import Link from 'next/link';
 import {
   FileText,
   Plus,
-  Cloud,
+  RefreshCw,
   Search,
   User,
   Trash2,
-  Copy,
-  ExternalLink,
-  Calendar,
-  AlertCircle,
-  CheckCircle,
+  Edit2,
 } from 'lucide-react';
-import { formatARS, formatDate } from '@/lib/utils';
+import { formatDate } from '@/lib/utils';
+import {
+  getLocalPresupuestos,
+  duplicateLocalPresupuesto,
+  deleteLocalPresupuesto,
+} from '@/lib/localStore';
+
+const STATUS_TABS = ['Todos', 'Borrador', 'Enviado', 'Aprobado', 'Rechazado'] as const;
 
 export default function PresupuestosPage() {
   const [presupuestos, setPresupuestos] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
+  const [selectedStatus, setSelectedStatus] = useState<string>('Todos');
   const [selectedObra, setSelectedObra] = useState('Todas las obras');
   const [obrasList, setObrasList] = useState<string[]>(['Todas las obras']);
-  const [deletingId, setDeletingId] = useState<string | null>(null);
 
   useEffect(() => {
     fetchPresupuestos();
   }, []);
 
   const fetchPresupuestos = async () => {
+    setLoading(true);
+    let serverList: any[] = [];
     try {
       const res = await fetch('/api/presupuestos');
       if (res.ok) {
         const data = await res.json();
-        setPresupuestos(data);
-
-        // Extract unique obras
-        const obras = Array.from(new Set(data.map((p: any) => p.obra || 'Sin obra')));
-        setObrasList(['Todas las obras', ...obras as string[]]);
+        if (Array.isArray(data)) serverList = data;
       }
     } catch (err) {
       console.error(err);
-    } finally {
-      setLoading(false);
     }
+
+    const localList = getLocalPresupuestos();
+    const mergedMap = new Map<string, any>();
+    for (const item of [...localList, ...serverList]) {
+      mergedMap.set(item.id, item);
+    }
+    const combined = Array.from(mergedMap.values()).sort(
+      (a, b) => new Date(b.createdAt || b.date).getTime() - new Date(a.createdAt || a.date).getTime()
+    );
+
+    setPresupuestos(combined);
+    const obras = Array.from(new Set(combined.map((p: any) => p.obra || 'Sin obra')));
+    setObrasList(['Todas las obras', ...(obras as string[])]);
+    setLoading(false);
   };
 
   const handleDuplicate = async (id: string, e: React.MouseEvent) => {
     e.preventDefault();
     e.stopPropagation();
     try {
+      if (id.startsWith('local-')) {
+        duplicateLocalPresupuesto(id);
+        await fetchPresupuestos();
+        return;
+      }
       const res = await fetch(`/api/presupuestos/${id}/duplicar`, {
         method: 'POST',
       });
@@ -67,36 +85,51 @@ export default function PresupuestosPage() {
     e.stopPropagation();
     if (!confirm('¿Estás seguro de que deseas eliminar este presupuesto?')) return;
     try {
+      if (id.startsWith('local-')) {
+        deleteLocalPresupuesto(id);
+        setPresupuestos((prev) => prev.filter((p) => p.id !== id));
+        return;
+      }
       const res = await fetch(`/api/presupuestos/${id}`, {
         method: 'DELETE',
       });
       if (res.ok) {
-        setPresupuestos(presupuestos.filter((p) => p.id !== id));
+        setPresupuestos((prev) => prev.filter((p) => p.id !== id));
       }
     } catch (err) {
       console.error('Error deleting:', err);
     }
   };
 
-  // Filtered list
+  // Filtered list by Search + Status + Obra
   const filtered = presupuestos.filter((p) => {
     const matchesSearch =
       (p.title && p.title.toLowerCase().includes(search.toLowerCase())) ||
       (p.client?.name && p.client.name.toLowerCase().includes(search.toLowerCase())) ||
       (p.clientName && p.clientName.toLowerCase().includes(search.toLowerCase()));
 
+    const matchesStatus =
+      selectedStatus === 'Todos' || (p.status || 'Borrador') === selectedStatus;
+
     const matchesObra =
       selectedObra === 'Todas las obras' || (p.obra || 'Sin obra') === selectedObra;
 
-    return matchesSearch && matchesObra;
+    return matchesSearch && matchesStatus && matchesObra;
   });
 
-  // Count without obra
   const sinObraCount = presupuestos.filter((p) => (p.obra || 'Sin obra') === 'Sin obra').length;
+
+  const statusCounts: Record<string, number> = {
+    Todos: presupuestos.length,
+    Borrador: presupuestos.filter((p) => (p.status || 'Borrador') === 'Borrador').length,
+    Enviado: presupuestos.filter((p) => p.status === 'Enviado').length,
+    Aprobado: presupuestos.filter((p) => p.status === 'Aprobado').length,
+    Rechazado: presupuestos.filter((p) => p.status === 'Rechazado').length,
+  };
 
   return (
     <div className="space-y-6 pb-12">
-      {/* Header section matching Screenshot 1 */}
+      {/* Header section */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
           <div className="flex items-center space-x-2">
@@ -104,11 +137,11 @@ export default function PresupuestosPage() {
               <FileText className="w-5 h-5 text-amber-700" />
             </div>
             <h1 className="text-3xl font-black text-neutral-900 tracking-tight">
-              Mis Presupuestos
+              Presupuestos Hechos
             </h1>
           </div>
           <p className="text-xs sm:text-sm text-neutral-500 mt-1">
-            Historial guardado para tu cuenta. Sincronizado en la nube (Neon PostgreSQL).
+            Todos tus presupuestos guardados en la página, organizados por estado para verlos y modificarlos cuando necesites.
           </p>
         </div>
 
@@ -118,20 +151,65 @@ export default function PresupuestosPage() {
             onClick={() => fetchPresupuestos()}
             className="px-4 py-2 bg-white hover:bg-neutral-50 border border-neutral-300 rounded-lg text-xs font-semibold text-neutral-700 flex items-center space-x-2 shadow-sm transition-colors"
           >
-            <Cloud className="w-3.5 h-3.5 text-neutral-500" />
-            <span>Restaurar Copia</span>
+            <RefreshCw className="w-3.5 h-3.5 text-neutral-500" />
+            <span>Actualizar</span>
           </button>
           <Link
             href="/presupuestos/nuevo"
             className="px-5 py-2 bg-[#eab308] hover:bg-[#ca8a04] text-neutral-950 font-bold rounded-lg text-xs flex items-center space-x-1.5 shadow-sm transition-transform active:scale-95"
           >
             <Plus className="w-4 h-4 stroke-[3]" />
-            <span>+ Nuevo</span>
+            <span>Nuevo Presupuesto</span>
           </Link>
         </div>
       </div>
 
-      {/* Main Container matching Screenshot 1 */}
+      {/* Status Filter Tabs (Borrador / Enviado / Aprobado / Rechazado) */}
+      <div className="grid grid-cols-2 sm:grid-cols-5 gap-2.5">
+        {STATUS_TABS.map((tab) => {
+          const isSelected = selectedStatus === tab;
+          const count = statusCounts[tab] || 0;
+          const badgeStyle =
+            tab === 'Aprobado'
+              ? isSelected
+                ? 'bg-emerald-600 text-white border-emerald-700'
+                : 'bg-white text-emerald-800 border-emerald-200 hover:bg-emerald-50'
+              : tab === 'Enviado'
+              ? isSelected
+                ? 'bg-blue-600 text-white border-blue-700'
+                : 'bg-white text-blue-800 border-blue-200 hover:bg-blue-50'
+              : tab === 'Rechazado'
+              ? isSelected
+                ? 'bg-red-600 text-white border-red-700'
+                : 'bg-white text-red-700 border-red-200 hover:bg-red-50'
+              : tab === 'Borrador'
+              ? isSelected
+                ? 'bg-neutral-800 text-white border-neutral-900'
+                : 'bg-white text-neutral-700 border-neutral-200 hover:bg-neutral-50'
+              : isSelected
+              ? 'bg-[#eab308] text-neutral-950 border-amber-500'
+              : 'bg-white text-neutral-800 border-neutral-200 hover:bg-amber-50';
+
+          return (
+            <button
+              key={tab}
+              onClick={() => setSelectedStatus(tab)}
+              className={`px-4 py-2.5 rounded-xl border text-xs font-bold flex items-center justify-between shadow-xs transition-all ${badgeStyle}`}
+            >
+              <span>{tab === 'Todos' ? 'Todos' : tab}</span>
+              <span
+                className={`px-2 py-0.5 rounded-full text-[11px] font-black ${
+                  isSelected ? 'bg-black/15 text-current' : 'bg-neutral-100 text-neutral-700'
+                }`}
+              >
+                {count}
+              </span>
+            </button>
+          );
+        })}
+      </div>
+
+      {/* Main Container */}
       <div className="bg-white rounded-2xl border border-neutral-200/90 shadow-sm p-6 space-y-6">
         {/* Search Input */}
         <div className="relative">
@@ -147,16 +225,10 @@ export default function PresupuestosPage() {
           />
         </div>
 
-        {/* Filter Tabs matching Screenshot 1 */}
+        {/* Obra Filter Tabs */}
         <div className="flex items-center space-x-2 overflow-x-auto pb-1">
           {obrasList.map((obra) => {
             const isSelected = selectedObra === obra;
-            const count =
-              obra === 'Todas las obras'
-                ? presupuestos.length
-                : obra === 'Sin obra'
-                ? sinObraCount
-                : presupuestos.filter((p) => p.obra === obra).length;
 
             return (
               <button
@@ -175,18 +247,18 @@ export default function PresupuestosPage() {
           })}
         </div>
 
-        {/* Budgets Grid matching Screenshot 1 Card layout */}
+        {/* Budgets Grid */}
         {loading ? (
           <div className="p-12 text-center text-sm text-neutral-500">Cargando presupuestos...</div>
         ) : filtered.length === 0 ? (
           <div className="p-12 text-center text-sm text-neutral-500 bg-neutral-50 rounded-xl border border-dashed border-neutral-300">
-            No se encontraron presupuestos.
+            No hay presupuestos en estado &quot;{selectedStatus}&quot;.
             <div className="mt-3">
               <Link
                 href="/presupuestos/nuevo"
                 className="inline-flex items-center px-4 py-2 text-xs font-bold bg-[#eab308] text-black rounded-lg"
               >
-                Crear primer presupuesto
+                Crear nuevo presupuesto
               </Link>
             </div>
           </div>
@@ -216,10 +288,10 @@ export default function PresupuestosPage() {
                     </span>
                   </div>
 
-                  {/* Amount & Status Badge matching Screenshot 1 */}
+                  {/* Amount & Status Badge */}
                   <div className="flex items-center justify-between mt-3 pt-2">
                     <span className="text-base font-extrabold text-neutral-900">
-                      $ {p.total.toLocaleString('es-AR')}
+                      $ {Math.round(p.total || 0).toLocaleString('es-AR')}
                     </span>
                     <span
                       className={`text-[11px] font-semibold px-2.5 py-0.5 rounded ${
@@ -227,6 +299,8 @@ export default function PresupuestosPage() {
                           ? 'bg-emerald-100 text-emerald-800'
                           : p.status === 'Enviado'
                           ? 'bg-blue-100 text-blue-800'
+                          : p.status === 'Rechazado'
+                          ? 'bg-red-100 text-red-700'
                           : 'bg-neutral-100 text-neutral-600'
                       }`}
                     >
@@ -235,18 +309,25 @@ export default function PresupuestosPage() {
                   </div>
                 </div>
 
-                {/* Card Bottom: Actions "Abrir" "Duplicar" Trash matching Screenshot 1 */}
+                {/* Card Bottom: Abrir, Modificar, Duplicar, Delete */}
                 <div className="flex items-center justify-between pt-3 border-t border-neutral-100 text-xs">
-                  <div className="flex items-center space-x-2">
+                  <div className="flex items-center space-x-1.5">
                     <Link
                       href={`/presupuestos/${p.id}`}
-                      className="px-4 py-1.5 bg-[#fef9c3] hover:bg-[#fef08a] text-neutral-900 font-bold rounded-md transition-colors"
+                      className="px-3 py-1.5 bg-[#fef9c3] hover:bg-[#fef08a] text-neutral-900 font-bold rounded-md transition-colors"
                     >
                       Abrir
                     </Link>
+                    <Link
+                      href={`/presupuestos/${p.id}/editar`}
+                      className="px-2.5 py-1.5 bg-neutral-100 hover:bg-neutral-200 text-neutral-800 font-semibold rounded-md flex items-center space-x-1 transition-colors"
+                    >
+                      <Edit2 className="w-3 h-3" />
+                      <span>Modificar</span>
+                    </Link>
                     <button
                       onClick={(e) => handleDuplicate(p.id, e)}
-                      className="px-2.5 py-1.5 text-neutral-600 hover:text-neutral-900 font-semibold rounded transition-colors"
+                      className="px-2 py-1.5 text-neutral-600 hover:text-neutral-900 font-semibold rounded transition-colors"
                     >
                       Duplicar
                     </button>

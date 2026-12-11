@@ -16,6 +16,7 @@ import {
   Sparkles,
 } from 'lucide-react';
 import { formatARS } from '@/lib/utils';
+import { getLocalPresupuestos } from '@/lib/localStore';
 
 export default function HomePage() {
   const [presupuestos, setPresupuestos] = useState<any[]>([]);
@@ -32,27 +33,37 @@ export default function HomePage() {
   }, []);
 
   const fetchPresupuestos = async () => {
+    let serverList: any[] = [];
     try {
       const res = await fetch('/api/presupuestos');
       if (res.ok) {
         const data = await res.json();
-        setPresupuestos(data);
-
-        const borradores = data.filter((p: any) => p.status === 'Borrador').length;
-        const enviados = data.filter((p: any) => p.status === 'Enviado').length;
-        const aprobados = data.filter((p: any) => p.status === 'Aprobado').length;
-        setStats({
-          borradores,
-          enviados,
-          aprobados,
-          total: data.length,
-        });
+        if (Array.isArray(data)) serverList = data;
       }
     } catch (err) {
       console.error(err);
-    } finally {
-      setLoading(false);
     }
+
+    const localList = getLocalPresupuestos();
+    const mergedMap = new Map<string, any>();
+    for (const item of [...localList, ...serverList]) {
+      mergedMap.set(item.id, item);
+    }
+    const combined = Array.from(mergedMap.values()).sort(
+      (a, b) => new Date(b.createdAt || b.date).getTime() - new Date(a.createdAt || a.date).getTime()
+    );
+
+    setPresupuestos(combined);
+    const borradores = combined.filter((p: any) => (p.status || 'Borrador') === 'Borrador').length;
+    const enviados = combined.filter((p: any) => p.status === 'Enviado').length;
+    const aprobados = combined.filter((p: any) => p.status === 'Aprobado').length;
+    setStats({
+      borradores,
+      enviados,
+      aprobados,
+      total: combined.length,
+    });
+    setLoading(false);
   };
 
   return (
@@ -160,10 +171,10 @@ export default function HomePage() {
           </div>
           <div className="flex-1">
             <div className="flex items-center justify-between">
-              <h3 className="font-bold text-sm text-neutral-900">Presupuestos</h3>
+              <h3 className="font-bold text-sm text-neutral-900">Presupuestos Hechos</h3>
               <span className="text-neutral-400 group-hover:text-neutral-800 transition-colors">↗</span>
             </div>
-            <p className="text-xs text-neutral-500 mt-0.5">Abrí, duplicá y organizá</p>
+            <p className="text-xs text-neutral-500 mt-0.5">Ver, modificar y filtrar por estado</p>
           </div>
         </Link>
 
@@ -248,6 +259,8 @@ export default function HomePage() {
                         ? 'bg-emerald-100 text-emerald-800'
                         : p.status === 'Enviado'
                         ? 'bg-blue-100 text-blue-800'
+                        : p.status === 'Rechazado'
+                        ? 'bg-red-100 text-red-700'
                         : 'bg-neutral-100 text-neutral-600'
                     }`}
                   >

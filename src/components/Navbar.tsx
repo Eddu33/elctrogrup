@@ -98,7 +98,7 @@ export default function Navbar() {
 
   const navLinks = [
     { href: '/', label: 'Inicio', icon: Home },
-    { href: '/presupuestos', label: 'Mis Presupuestos', icon: FileText },
+    { href: '/presupuestos', label: 'Presupuestos Hechos', icon: FileText },
     { href: '/servicios', label: 'Servicios 2026', icon: FileSpreadsheet },
     { href: '/materiales', label: 'Materiales', icon: Package },
     { href: '/clientes', label: 'Clientes', icon: Users },
@@ -212,7 +212,7 @@ export default function Navbar() {
         <div className="flex items-center space-x-2">
           <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span>
           <span>
-            Sincronizado con Neon PostgreSQL. Presupuestos y catálogo de materiales actualizados en la nube.
+            Presupuestos guardados en la página y sincronizados con la base de datos.
           </span>
         </div>
         <div className="hidden sm:flex items-center space-x-3 text-[11px] text-neutral-500">
