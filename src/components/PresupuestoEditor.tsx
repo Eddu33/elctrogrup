@@ -125,6 +125,7 @@ export default function PresupuestoEditor({
   const [activeMaterialRowIndex, setActiveMaterialRowIndex] = useState<number | null>(null);
   const [serviceSearch, setServiceSearch] = useState('');
   const [activeServiceRowIndex, setActiveServiceRowIndex] = useState<number | null>(null);
+  const [includeHalfViatico, setIncludeHalfViatico] = useState<boolean>(true);
 
   useEffect(() => {
     fetchCatalogs();
@@ -163,6 +164,9 @@ export default function PresupuestoEditor({
       if (resServicios.ok) {
         const sData = await resServicios.json();
         setServicesCatalog(sData.items || []);
+        if (sData.includeHalfViatico !== undefined) {
+          setIncludeHalfViatico(sData.includeHalfViatico);
+        }
       }
     } catch (err) {
       console.error(err);
@@ -272,14 +276,36 @@ export default function PresupuestoEditor({
     setBudgetLabors(updated);
   };
 
-  const handleSelectServiceFromTariff = (srv: any, index: number, useAlt = false) => {
-    const updated = [...budgetLabors];
-    const unitPrice =
-      useAlt && srv.priceAltARS
-        ? Math.round(srv.priceAltUSD * dollarRate)
+  const viaticoItem = servicesCatalog.find(
+    (i) => i.name?.toUpperCase().includes('VIATICOS') && i.priceARS > 0
+  );
+  const halfViaticoARS = viaticoItem
+    ? Math.round((viaticoItem.priceUSD > 0 ? viaticoItem.priceUSD * dollarRate : viaticoItem.priceARS) / 2)
+    : 0;
+  const viaticoOrderCutoff = viaticoItem ? viaticoItem.order : Infinity;
+
+  const getRealServicePrice = (srv: any, useAlt = false) => {
+    const base =
+      useAlt && srv.priceAltARS !== null
+        ? srv.priceAltUSD > 0
+          ? Math.round(srv.priceAltUSD * dollarRate)
+          : srv.priceAltARS
         : srv.priceUSD > 0
         ? Math.round(srv.priceUSD * dollarRate)
         : srv.priceARS;
+
+    const addHalf =
+      includeHalfViatico &&
+      halfViaticoARS > 0 &&
+      srv.order < viaticoOrderCutoff &&
+      !String(srv.category || '').toUpperCase().includes('VIATICOS');
+
+    return addHalf ? Math.round(base + halfViaticoARS) : Math.round(base);
+  };
+
+  const handleSelectServiceFromTariff = (srv: any, index: number, useAlt = false) => {
+    const updated = [...budgetLabors];
+    const unitPrice = getRealServicePrice(srv, useAlt);
     const qty = parseFloat(updated[index].quantity) || 1;
     const suffix =
       useAlt && srv.priceAltLabel
@@ -832,7 +858,7 @@ export default function PresupuestoEditor({
                                 onClick={() => handleSelectServiceFromTariff(s, index, false)}
                                 className="px-2 py-1 bg-amber-100 hover:bg-amber-200 rounded font-bold text-amber-900 text-[11px]"
                               >
-                                ${Math.round(s.priceUSD * dollarRate).toLocaleString('es-AR')}
+                                ${getRealServicePrice(s, false).toLocaleString('es-AR')}
                               </button>
                               {s.priceAltUSD !== null && (
                                 <button
@@ -841,7 +867,7 @@ export default function PresupuestoEditor({
                                   className="px-2 py-1 bg-orange-100 hover:bg-orange-200 rounded font-bold text-orange-900 text-[11px]"
                                   title={s.priceAltLabel || 'Altura > 3m'}
                                 >
-                                  &gt;3m: ${Math.round(s.priceAltUSD * dollarRate).toLocaleString('es-AR')}
+                                  &gt;3m: ${getRealServicePrice(s, true).toLocaleString('es-AR')}
                                 </button>
                               )}
                             </div>

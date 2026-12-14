@@ -26,6 +26,7 @@ export default function Navbar() {
   const [syncStatus, setSyncStatus] = useState<'synced' | 'saving' | 'offline'>('synced');
   const [companyName, setCompanyName] = useState('ELECTRO GROUP');
   const [brandColor, setBrandColor] = useState('#EAB308');
+  const [servicesTitle, setServicesTitle] = useState('Servicios 2026');
 
   useEffect(() => {
     fetchSettings();
@@ -35,8 +36,17 @@ export default function Navbar() {
         setNewRate(String(e.detail));
       }
     };
+    const handleTitleEvent = (e: any) => {
+      if (e.detail) {
+        setServicesTitle(e.detail);
+      }
+    };
     window.addEventListener('dollarRateUpdated', handleDollarEvent);
-    return () => window.removeEventListener('dollarRateUpdated', handleDollarEvent);
+    window.addEventListener('servicesTitleUpdated', handleTitleEvent);
+    return () => {
+      window.removeEventListener('dollarRateUpdated', handleDollarEvent);
+      window.removeEventListener('servicesTitleUpdated', handleTitleEvent);
+    };
   }, []);
 
   const fetchSettings = async () => {
@@ -50,6 +60,7 @@ export default function Navbar() {
         }
         if (data.companyName) setCompanyName(data.companyName);
         if (data.brandColor) setBrandColor(data.brandColor);
+        if (data.servicesTitle) setServicesTitle(data.servicesTitle);
       }
     } catch {
       // offline fallback
@@ -99,7 +110,7 @@ export default function Navbar() {
   const navLinks = [
     { href: '/', label: 'Inicio', icon: Home },
     { href: '/presupuestos', label: 'Presupuestos Hechos', icon: FileText },
-    { href: '/servicios', label: 'Servicios 2026', icon: FileSpreadsheet },
+    { href: '/servicios', label: servicesTitle, icon: FileSpreadsheet },
     { href: '/materiales', label: 'Materiales', icon: Package },
     { href: '/clientes', label: 'Clientes', icon: Users },
     { href: '/configuracion', label: 'Ajustes', icon: Settings },

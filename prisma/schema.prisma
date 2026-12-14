@@ -101,10 +101,12 @@ model CompanySettings {
   address        String?  @default("Córdoba, Argentina")
   brandColor     String   @default("#EAB308")
   logoUrl        String?
-  dollarRate     Float    @default(1570) // Dólar de referencia actual
-  dollarSource   String?  @default("blue")
-  priceDate      String?  @default("15/11/2026")
-  pdfHeaderNotes String?
+  dollarRate         Float    @default(1570) // Dólar de referencia actual
+  dollarSource       String?  @default("blue")
+  priceDate          String?  @default("15/11/2026")
+  servicesTitle      String   @default("Servicios y Precios 2026")
+  includeHalfViatico Boolean  @default(true)
+  pdfHeaderNotes     String?
   pdfFooterNotes String?  @default("Presupuesto válido por 15 días. Precios sujetos a variación del dólar.")
   updatedAt      DateTime @updatedAt
 }

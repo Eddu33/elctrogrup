@@ -27,9 +27,16 @@ export default function HomePage() {
     total: 0,
   });
   const [loading, setLoading] = useState(true);
+  const [servicesTitle, setServicesTitle] = useState('Servicios 2026');
 
   useEffect(() => {
     fetchPresupuestos();
+    fetch('/api/configuracion')
+      .then((r) => (r.ok ? r.json() : null))
+      .then((cfg) => {
+        if (cfg?.servicesTitle) setServicesTitle(cfg.servicesTitle);
+      })
+      .catch(() => {});
   }, []);
 
   const fetchPresupuestos = async () => {
@@ -154,7 +161,7 @@ export default function HomePage() {
           </div>
           <div className="flex-1">
             <div className="flex items-center justify-between">
-              <h3 className="font-bold text-sm text-neutral-900">Servicios 2026</h3>
+              <h3 className="font-bold text-sm text-neutral-900">{servicesTitle}</h3>
               <span className="text-neutral-400 group-hover:text-neutral-800 transition-colors">↗</span>
             </div>
             <p className="text-xs text-neutral-500 mt-0.5">Planilla Excel editable</p>

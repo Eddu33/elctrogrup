@@ -19,6 +19,8 @@ import {
   ChevronDown,
   ChevronUp,
   Save,
+  Eye,
+  EyeOff,
 } from 'lucide-react';
 
 interface ServiceItem {
@@ -69,6 +71,13 @@ export default function ServiciosPage() {
   const [selectedCategory, setSelectedCategory] = useState('Todas');
   const [showRules, setShowRules] = useState(true);
 
+  // Editable title, Base USD visibility, and +50% Viático toggle
+  const [servicesTitle, setServicesTitle] = useState<string>('Servicios y Precios 2026');
+  const [editingTitle, setEditingTitle] = useState(false);
+  const [titleDraft, setTitleDraft] = useState<string>('Servicios y Precios 2026');
+  const [showBaseUSD, setShowBaseUSD] = useState<boolean>(false);
+  const [includeHalfViatico, setIncludeHalfViatico] = useState<boolean>(true);
+
   // Inline editing state
   const [editingCell, setEditingCell] = useState<{
     id: string;
@@ -107,6 +116,12 @@ export default function ServiciosPage() {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
+    try {
+      const savedPref = window.localStorage.getItem('electrogrup_show_base_usd');
+      if (savedPref !== null) setShowBaseUSD(savedPref === 'true');
+    } catch {
+      // ignore
+    }
     fetchData();
     const handleDollarEvent = (e: any) => {
       if (e.detail) {
@@ -118,6 +133,16 @@ export default function ServiciosPage() {
     window.addEventListener('dollarRateUpdated', handleDollarEvent);
     return () => window.removeEventListener('dollarRateUpdated', handleDollarEvent);
   }, []);
+
+  const toggleShowBaseUSD = () => {
+    const next = !showBaseUSD;
+    setShowBaseUSD(next);
+    try {
+      window.localStorage.setItem('electrogrup_show_base_usd', String(next));
+    } catch {
+      // ignore
+    }
+  };
 
   const showFeedback = (type: 'ok' | 'err', text: string) => {
     setStatusMsg({ type, text });
@@ -136,6 +161,13 @@ export default function ServiciosPage() {
           setInputRate(String(data.dollarRate));
         }
         if (data.priceDate) setPriceDate(data.priceDate);
+        if (data.servicesTitle) {
+          setServicesTitle(data.servicesTitle);
+          setTitleDraft(data.servicesTitle);
+        }
+        if (data.includeHalfViatico !== undefined) {
+          setIncludeHalfViatico(data.includeHalfViatico);
+        }
       }
     } catch (err) {
       console.error(err);
@@ -230,17 +262,75 @@ export default function ServiciosPage() {
     }
   };
 
+  // Save editable title (mes/año)
+  const handleSaveTitle = async () => {
+    const clean = titleDraft.trim() || 'Servicios y Precios 2026';
+    setEditingTitle(false);
+    setServicesTitle(clean);
+    try {
+      const res = await fetch('/api/servicios', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          action: 'update-servicios-config',
+          servicesTitle: clean,
+        }),
+      });
+      if (res.ok) {
+        window.dispatchEvent(new CustomEvent('servicesTitleUpdated', { detail: clean }));
+        showFeedback('ok', `Título actualizado a "${clean}".`);
+      }
+    } catch (err) {
+      console.error(err);
+    }
+  };
+
+  const handleToggleHalfViatico = async () => {
+    const next = !includeHalfViatico;
+    setIncludeHalfViatico(next);
+    try {
+      const res = await fetch('/api/servicios', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          action: 'update-servicios-config',
+          includeHalfViatico: next,
+        }),
+      });
+      if (res.ok) {
+        showFeedback(
+          'ok',
+          next
+            ? `Se sumó la mitad de Viáticos ($${halfViaticoARS.toLocaleString('es-AR')}) a los servicios anteriores.`
+            : 'Mostrando precios base sin sumar mitad de Viáticos.'
+        );
+      }
+    } catch (err) {
+      console.error(err);
+    }
+  };
+
   // Inline cell edit save
   const commitInlineEdit = async () => {
     if (!editingCell) return;
     const { id, field, value } = editingCell;
     setEditingCell(null);
 
+    const targetItem = items.find((i) => i.id === id);
     const payload: any = {};
     if (field === 'priceUSD' || field === 'priceARS' || field === 'priceAltUSD' || field === 'priceAltARS') {
       const num = parseFloat(value);
       if (isNaN(num) && value !== '') return;
-      payload[field] = value === '' ? null : num;
+      if (
+        (field === 'priceARS' || field === 'priceAltARS') &&
+        value !== '' &&
+        targetItem &&
+        isEligibleForHalfViatico(targetItem)
+      ) {
+        payload[field] = Math.max(0, num - halfViaticoARS);
+      } else {
+        payload[field] = value === '' ? null : num;
+      }
     } else {
       payload[field] = value;
     }
@@ -432,18 +522,90 @@ export default function ServiciosPage() {
 
   const valorAgregadoViatico = cantItems > 0 ? Math.round((viaticoPorDia * cantDias) / cantItems) : 0;
 
+  // Dynamic 50% Viático calculation from the VIATICOS row (e.g. $21.840 / 2 = $10.920)
+  const viaticoItem = items.find(
+    (i) => i.name.toUpperCase().includes('VIATICOS') && i.priceARS > 0
+  );
+  const halfViaticoARS = viaticoItem ? Math.round((viaticoItem.priceARS / 2) * 100) / 100 : 0;
+  const viaticoOrderCutoff = viaticoItem ? viaticoItem.order : Infinity;
+
+  const isEligibleForHalfViatico = (item: ServiceItem) =>
+    includeHalfViatico &&
+    halfViaticoARS > 0 &&
+    item.order < viaticoOrderCutoff &&
+    !item.category.toUpperCase().includes('VIATICOS');
+
   return (
     <div className="space-y-6 pb-20">
       {/* Header */}
       <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
         <div className="flex items-center space-x-3">
-          <div className="w-11 h-11 rounded-xl bg-[#fef08a] flex items-center justify-center text-amber-800 shadow-xs">
+          <div className="w-11 h-11 rounded-xl bg-[#fef08a] flex items-center justify-center text-amber-800 shadow-xs shrink-0">
             <FileSpreadsheet className="w-6 h-6 text-amber-700" />
           </div>
           <div>
-            <h1 className="text-2xl sm:text-3xl font-black text-neutral-900 tracking-tight">
-              Servicios y Precios 2026
-            </h1>
+            {editingTitle ? (
+              <div className="flex items-center space-x-2">
+                <input
+                  type="text"
+                  value={titleDraft}
+                  onChange={(e) => setTitleDraft(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') handleSaveTitle();
+                    if (e.key === 'Escape') {
+                      setTitleDraft(servicesTitle);
+                      setEditingTitle(false);
+                    }
+                  }}
+                  placeholder="Ej: SERVICIOS DICIEMBRE 2026"
+                  className="px-3 py-1 border-2 border-amber-500 rounded-xl text-xl sm:text-2xl font-black text-neutral-900 bg-white focus:outline-none"
+                  autoFocus
+                />
+                <button
+                  type="button"
+                  onClick={handleSaveTitle}
+                  className="p-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg"
+                  title="Guardar título"
+                >
+                  <Check className="w-4 h-4" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setTitleDraft(servicesTitle);
+                    setEditingTitle(false);
+                  }}
+                  className="p-2 bg-neutral-200 hover:bg-neutral-300 text-neutral-700 rounded-lg"
+                  title="Cancelar"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+            ) : (
+              <div className="flex items-center space-x-2 group">
+                <h1
+                  onClick={() => {
+                    setTitleDraft(servicesTitle);
+                    setEditingTitle(true);
+                  }}
+                  className="text-2xl sm:text-3xl font-black text-neutral-900 tracking-tight cursor-pointer hover:text-amber-700 transition-colors"
+                  title="Clic para cambiar mes y año del título"
+                >
+                  {servicesTitle}
+                </h1>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setTitleDraft(servicesTitle);
+                    setEditingTitle(true);
+                  }}
+                  className="p-1.5 text-neutral-400 hover:text-amber-700 hover:bg-amber-50 rounded-lg transition-colors"
+                  title="Cambiar título (mes / año)"
+                >
+                  <Edit2 className="w-4 h-4" />
+                </button>
+              </div>
+            )}
             <p className="text-xs sm:text-sm text-neutral-500">
               Clon editable en tiempo real de tu planilla Excel, conectado a Neon PostgreSQL.
             </p>
@@ -692,19 +854,56 @@ export default function ServiciosPage() {
         )}
       </div>
 
-      {/* Search & Category Filter */}
+      {/* Search, View Controls & Category Filter */}
       <div className="bg-white rounded-2xl border border-neutral-200 shadow-sm p-5 space-y-4">
-        <div className="relative">
-          <div className="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none text-neutral-400">
-            <Search className="w-4 h-4" />
+        <div className="flex flex-col md:flex-row gap-3 items-stretch md:items-center">
+          <div className="relative flex-1">
+            <div className="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none text-neutral-400">
+              <Search className="w-4 h-4" />
+            </div>
+            <input
+              type="text"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Buscar servicio, trabajo o especificación (ej: pilar, boca, tablero, bandeja, urgencias)..."
+              className="w-full pl-10 pr-4 py-2.5 border border-neutral-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-amber-500 text-neutral-900"
+            />
           </div>
-          <input
-            type="text"
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            placeholder="Buscar servicio, trabajo o especificación (ej: pilar, boca, tablero, bandeja, urgencias)..."
-            className="w-full pl-10 pr-4 py-2.5 border border-neutral-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-amber-500 text-neutral-900"
-          />
+
+          <div className="flex flex-wrap items-center gap-2">
+            {/* Toggle show/hide Base USD column */}
+            <button
+              type="button"
+              onClick={toggleShowBaseUSD}
+              className={`px-3.5 py-2 rounded-xl text-xs font-bold border flex items-center space-x-1.5 transition-colors ${
+                showBaseUSD
+                  ? 'bg-neutral-900 text-white border-neutral-900'
+                  : 'bg-neutral-100 text-neutral-700 border-neutral-300 hover:bg-neutral-200'
+              }`}
+              title="Mostrar u ocultar la columna Base USD"
+            >
+              {showBaseUSD ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
+              <span>{showBaseUSD ? 'Ocultar Base USD' : 'Mostrar Base USD'}</span>
+            </button>
+
+            {/* Toggle +50% Viático */}
+            <button
+              type="button"
+              onClick={handleToggleHalfViatico}
+              className={`px-3.5 py-2 rounded-xl text-xs font-bold border flex items-center space-x-1.5 transition-colors ${
+                includeHalfViatico
+                  ? 'bg-emerald-600 text-white border-emerald-700 shadow-xs'
+                  : 'bg-neutral-100 text-neutral-700 border-neutral-300 hover:bg-neutral-200'
+              }`}
+              title="Suma automáticamente el 50% del valor de Viáticos a los servicios anteriores"
+            >
+              <Check className={`w-3.5 h-3.5 ${includeHalfViatico ? 'opacity-100' : 'opacity-40'}`} />
+              <span>
+                ½ Viático (+$ {halfViaticoARS.toLocaleString('es-AR')}):{' '}
+                {includeHalfViatico ? 'ACTIVO' : 'INACTIVO'}
+              </span>
+            </button>
+          </div>
         </div>
 
         <div className="flex items-center space-x-2 overflow-x-auto pb-1">
@@ -774,12 +973,14 @@ export default function ServiciosPage() {
                         <tr>
                           <th className="py-2 px-3 w-[34%]">Ítem / Servicio (clic para editar)</th>
                           <th className="py-2 px-2 w-[8%] text-center">Unidad</th>
-                          <th className="py-2 px-2 w-[9%] text-right">Base USD</th>
-                          <th className="py-2 px-3 w-[13%] text-right bg-amber-50/70">
+                          {showBaseUSD && (
+                            <th className="py-2 px-2 w-[9%] text-right">Base USD</th>
+                          )}
+                          <th className="py-2 px-3 w-[15%] text-right bg-amber-50/70">
                             {primaryLabel} (ARS)
                           </th>
                           {hasDualPrice && (
-                            <th className="py-2 px-3 w-[13%] text-right bg-orange-50/70">
+                            <th className="py-2 px-3 w-[14%] text-right bg-orange-50/70">
                               {altLabel} (ARS)
                             </th>
                           )}
@@ -864,91 +1065,23 @@ export default function ServiciosPage() {
                                 )}
                               </td>
 
-                              {/* Price USD cell */}
-                              <td
-                                className="py-2.5 px-2 text-right font-mono text-[11px] text-neutral-600 align-top cursor-pointer border-r border-neutral-200"
-                                onClick={() =>
-                                  !editingCell &&
-                                  setEditingCell({
-                                    id: item.id,
-                                    field: 'priceUSD',
-                                    value: String(item.priceUSD),
-                                  })
-                                }
-                              >
-                                {editingCell?.id === item.id && editingCell.field === 'priceUSD' ? (
-                                  <input
-                                    type="number"
-                                    step="0.01"
-                                    value={editingCell.value}
-                                    onChange={(e) =>
-                                      setEditingCell({ ...editingCell, value: e.target.value })
-                                    }
-                                    onBlur={commitInlineEdit}
-                                    onKeyDown={(e) => {
-                                      if (e.key === 'Enter') commitInlineEdit();
-                                      if (e.key === 'Escape') setEditingCell(null);
-                                    }}
-                                    className="w-full px-1 py-0.5 border border-amber-500 rounded bg-white text-xs text-right font-bold"
-                                    autoFocus
-                                  />
-                                ) : (
-                                  <span>USD {item.priceUSD.toFixed(2)}</span>
-                                )}
-                              </td>
-
-                              {/* Price ARS cell */}
-                              <td
-                                className="py-2.5 px-3 text-right font-extrabold text-neutral-950 bg-amber-50/40 align-top cursor-pointer border-r border-neutral-200 whitespace-nowrap"
-                                onClick={() =>
-                                  !editingCell &&
-                                  setEditingCell({
-                                    id: item.id,
-                                    field: 'priceARS',
-                                    value: String(item.priceARS),
-                                  })
-                                }
-                              >
-                                {editingCell?.id === item.id && editingCell.field === 'priceARS' ? (
-                                  <input
-                                    type="number"
-                                    step="1"
-                                    value={editingCell.value}
-                                    onChange={(e) =>
-                                      setEditingCell({ ...editingCell, value: e.target.value })
-                                    }
-                                    onBlur={commitInlineEdit}
-                                    onKeyDown={(e) => {
-                                      if (e.key === 'Enter') commitInlineEdit();
-                                      if (e.key === 'Escape') setEditingCell(null);
-                                    }}
-                                    className="w-full px-1.5 py-0.5 border border-amber-500 rounded bg-white text-xs text-right font-bold"
-                                    autoFocus
-                                  />
-                                ) : (
-                                  <span>$ {item.priceARS.toLocaleString('es-AR')}</span>
-                                )}
-                              </td>
-
-                              {/* Dual Alt Price ARS cell (for Bandejas) */}
-                              {hasDualPrice && (
+                              {/* Price USD cell (toggleable) */}
+                              {showBaseUSD && (
                                 <td
-                                  className="py-2.5 px-3 text-right font-extrabold text-orange-950 bg-orange-50/40 align-top cursor-pointer border-r border-neutral-200 whitespace-nowrap"
+                                  className="py-2.5 px-2 text-right font-mono text-[11px] text-neutral-600 align-top cursor-pointer border-r border-neutral-200"
                                   onClick={() =>
                                     !editingCell &&
                                     setEditingCell({
                                       id: item.id,
-                                      field: 'priceAltARS',
-                                      value:
-                                        item.priceAltARS !== null ? String(item.priceAltARS) : '',
+                                      field: 'priceUSD',
+                                      value: String(item.priceUSD),
                                     })
                                   }
                                 >
-                                  {editingCell?.id === item.id &&
-                                  editingCell.field === 'priceAltARS' ? (
+                                  {editingCell?.id === item.id && editingCell.field === 'priceUSD' ? (
                                     <input
                                       type="number"
-                                      step="1"
+                                      step="0.01"
                                       value={editingCell.value}
                                       onChange={(e) =>
                                         setEditingCell({ ...editingCell, value: e.target.value })
@@ -958,16 +1091,120 @@ export default function ServiciosPage() {
                                         if (e.key === 'Enter') commitInlineEdit();
                                         if (e.key === 'Escape') setEditingCell(null);
                                       }}
-                                      className="w-full px-1.5 py-0.5 border border-amber-500 rounded bg-white text-xs text-right font-bold"
+                                      className="w-full px-1 py-0.5 border border-amber-500 rounded bg-white text-xs text-right font-bold"
                                       autoFocus
                                     />
-                                  ) : item.priceAltARS !== null ? (
-                                    <span>$ {item.priceAltARS.toLocaleString('es-AR')}</span>
                                   ) : (
-                                    <span className="text-neutral-400">—</span>
+                                    <span>USD {item.priceUSD.toFixed(2)}</span>
                                   )}
                                 </td>
                               )}
+
+                              {/* Price ARS cell (includes +50% Viático when active) */}
+                              {(() => {
+                                const addHalf = isEligibleForHalfViatico(item);
+                                const realARS = addHalf
+                                  ? Math.round((item.priceARS + halfViaticoARS) * 100) / 100
+                                  : item.priceARS;
+                                return (
+                                  <td
+                                    className="py-2.5 px-3 text-right font-extrabold text-neutral-950 bg-amber-50/40 align-top cursor-pointer border-r border-neutral-200 whitespace-nowrap"
+                                    onClick={() =>
+                                      !editingCell &&
+                                      setEditingCell({
+                                        id: item.id,
+                                        field: 'priceARS',
+                                        value: String(realARS),
+                                      })
+                                    }
+                                  >
+                                    {editingCell?.id === item.id && editingCell.field === 'priceARS' ? (
+                                      <input
+                                        type="number"
+                                        step="1"
+                                        value={editingCell.value}
+                                        onChange={(e) =>
+                                          setEditingCell({ ...editingCell, value: e.target.value })
+                                        }
+                                        onBlur={commitInlineEdit}
+                                        onKeyDown={(e) => {
+                                          if (e.key === 'Enter') commitInlineEdit();
+                                          if (e.key === 'Escape') setEditingCell(null);
+                                        }}
+                                        className="w-full px-1.5 py-0.5 border border-amber-500 rounded bg-white text-xs text-right font-bold"
+                                        autoFocus
+                                      />
+                                    ) : (
+                                      <div>
+                                        <span>$ {realARS.toLocaleString('es-AR')}</span>
+                                        {addHalf && (
+                                          <div className="text-[10px] font-medium text-emerald-700 mt-0.5">
+                                            Base ${item.priceARS.toLocaleString('es-AR')} + ½ Viát.
+                                          </div>
+                                        )}
+                                      </div>
+                                    )}
+                                  </td>
+                                );
+                              })()}
+
+                              {/* Dual Alt Price ARS cell (for Bandejas) */}
+                              {hasDualPrice &&
+                                (() => {
+                                  const addHalf = isEligibleForHalfViatico(item);
+                                  const realAltARS =
+                                    item.priceAltARS !== null
+                                      ? addHalf
+                                        ? Math.round((item.priceAltARS + halfViaticoARS) * 100) / 100
+                                        : item.priceAltARS
+                                      : null;
+                                  return (
+                                    <td
+                                      className="py-2.5 px-3 text-right font-extrabold text-orange-950 bg-orange-50/40 align-top cursor-pointer border-r border-neutral-200 whitespace-nowrap"
+                                      onClick={() =>
+                                        !editingCell &&
+                                        setEditingCell({
+                                          id: item.id,
+                                          field: 'priceAltARS',
+                                          value: realAltARS !== null ? String(realAltARS) : '',
+                                        })
+                                      }
+                                    >
+                                      {editingCell?.id === item.id &&
+                                      editingCell.field === 'priceAltARS' ? (
+                                        <input
+                                          type="number"
+                                          step="1"
+                                          value={editingCell.value}
+                                          onChange={(e) =>
+                                            setEditingCell({
+                                              ...editingCell,
+                                              value: e.target.value,
+                                            })
+                                          }
+                                          onBlur={commitInlineEdit}
+                                          onKeyDown={(e) => {
+                                            if (e.key === 'Enter') commitInlineEdit();
+                                            if (e.key === 'Escape') setEditingCell(null);
+                                          }}
+                                          className="w-full px-1.5 py-0.5 border border-amber-500 rounded bg-white text-xs text-right font-bold"
+                                          autoFocus
+                                        />
+                                      ) : realAltARS !== null ? (
+                                        <div>
+                                          <span>$ {realAltARS.toLocaleString('es-AR')}</span>
+                                          {addHalf && (
+                                            <div className="text-[10px] font-medium text-emerald-700 mt-0.5">
+                                              + ½ Viát.
+                                            </div>
+                                          )}
+                                        </div>
+                                      ) : (
+                                        <span className="text-neutral-400">—</span>
+                                      )}
+                                    </td>
+                                  );
+                                })()}
 
                               {/* Specifications cell */}
                               <td

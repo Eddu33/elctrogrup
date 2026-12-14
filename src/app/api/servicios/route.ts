@@ -37,6 +37,8 @@ export async function GET(request: Request) {
       rules,
       dollarRate: settings?.dollarRate || 1570,
       priceDate: settings?.priceDate || '15/11/2026',
+      servicesTitle: settings?.servicesTitle || 'Servicios y Precios 2026',
+      includeHalfViatico: settings?.includeHalfViatico ?? true,
     });
   } catch (error: any) {
     console.error('Error fetching servicios:', error);
@@ -47,6 +49,28 @@ export async function GET(request: Request) {
 export async function POST(request: Request) {
   try {
     const body = await request.json();
+
+    // 0. Update Services Page Title or Half-Viático setting
+    if (body.action === 'update-servicios-config') {
+      const updatedSettings = await prisma.companySettings.upsert({
+        where: { id: 'default' },
+        update: {
+          ...(body.servicesTitle !== undefined && {
+            servicesTitle: String(body.servicesTitle).trim() || 'Servicios y Precios 2026',
+          }),
+          ...(body.includeHalfViatico !== undefined && {
+            includeHalfViatico: Boolean(body.includeHalfViatico),
+          }),
+        },
+        create: {
+          id: 'default',
+          servicesTitle: body.servicesTitle?.trim() || 'Servicios y Precios 2026',
+          includeHalfViatico:
+            body.includeHalfViatico !== undefined ? Boolean(body.includeHalfViatico) : true,
+        },
+      });
+      return NextResponse.json(updatedSettings);
+    }
 
     // 1. Bulk dollar recalculation
     if (body.action === 'recalculate-dollar') {
