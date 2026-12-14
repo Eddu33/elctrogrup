@@ -973,9 +973,6 @@ export default function ServiciosPage() {
                         <tr>
                           <th className="py-2 px-3 w-[34%]">Ítem / Servicio (clic para editar)</th>
                           <th className="py-2 px-2 w-[8%] text-center">Unidad</th>
-                          {showBaseUSD && (
-                            <th className="py-2 px-2 w-[9%] text-right">Base USD</th>
-                          )}
                           <th className="py-2 px-3 w-[15%] text-right bg-amber-50/70">
                             {primaryLabel} (ARS)
                           </th>
@@ -986,6 +983,11 @@ export default function ServiciosPage() {
                           )}
                           <th className="py-2 px-3">Especificaciones del Trabajo</th>
                           <th className="py-2 px-2 w-[70px] text-center">Acciones</th>
+                          {showBaseUSD && (
+                            <th className="py-2 px-2 w-[9%] text-right border-l border-neutral-300">
+                              Base USD
+                            </th>
+                          )}
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-neutral-200">
@@ -1065,42 +1067,7 @@ export default function ServiciosPage() {
                                 )}
                               </td>
 
-                              {/* Price USD cell (toggleable) */}
-                              {showBaseUSD && (
-                                <td
-                                  className="py-2.5 px-2 text-right font-mono text-[11px] text-neutral-600 align-top cursor-pointer border-r border-neutral-200"
-                                  onClick={() =>
-                                    !editingCell &&
-                                    setEditingCell({
-                                      id: item.id,
-                                      field: 'priceUSD',
-                                      value: String(item.priceUSD),
-                                    })
-                                  }
-                                >
-                                  {editingCell?.id === item.id && editingCell.field === 'priceUSD' ? (
-                                    <input
-                                      type="number"
-                                      step="0.01"
-                                      value={editingCell.value}
-                                      onChange={(e) =>
-                                        setEditingCell({ ...editingCell, value: e.target.value })
-                                      }
-                                      onBlur={commitInlineEdit}
-                                      onKeyDown={(e) => {
-                                        if (e.key === 'Enter') commitInlineEdit();
-                                        if (e.key === 'Escape') setEditingCell(null);
-                                      }}
-                                      className="w-full px-1 py-0.5 border border-amber-500 rounded bg-white text-xs text-right font-bold"
-                                      autoFocus
-                                    />
-                                  ) : (
-                                    <span>USD {item.priceUSD.toFixed(2)}</span>
-                                  )}
-                                </td>
-                              )}
-
-                              {/* Price ARS cell (includes +50% Viático when active) */}
+                              {/* Price ARS cell (first price seen, big bold total) */}
                               {(() => {
                                 const addHalf = isEligibleForHalfViatico(item);
                                 const realARS = addHalf
@@ -1108,7 +1075,7 @@ export default function ServiciosPage() {
                                   : item.priceARS;
                                 return (
                                   <td
-                                    className="py-2.5 px-3 text-right font-extrabold text-neutral-950 bg-amber-50/40 align-top cursor-pointer border-r border-neutral-200 whitespace-nowrap"
+                                    className="py-2.5 px-3 text-right text-sm sm:text-base font-black text-neutral-950 bg-amber-50/40 align-top cursor-pointer border-r border-neutral-200 whitespace-nowrap"
                                     onClick={() =>
                                       !editingCell &&
                                       setEditingCell({
@@ -1131,24 +1098,17 @@ export default function ServiciosPage() {
                                           if (e.key === 'Enter') commitInlineEdit();
                                           if (e.key === 'Escape') setEditingCell(null);
                                         }}
-                                        className="w-full px-1.5 py-0.5 border border-amber-500 rounded bg-white text-xs text-right font-bold"
+                                        className="w-full px-1.5 py-0.5 border border-amber-500 rounded bg-white text-sm text-right font-bold"
                                         autoFocus
                                       />
                                     ) : (
-                                      <div>
-                                        <span>$ {realARS.toLocaleString('es-AR')}</span>
-                                        {addHalf && (
-                                          <div className="text-[10px] font-medium text-emerald-700 mt-0.5">
-                                            Base ${item.priceARS.toLocaleString('es-AR')} + ½ Viát.
-                                          </div>
-                                        )}
-                                      </div>
+                                      <span>$ {realARS.toLocaleString('es-AR')}</span>
                                     )}
                                   </td>
                                 );
                               })()}
 
-                              {/* Dual Alt Price ARS cell (for Bandejas) */}
+                              {/* Dual Alt Price ARS cell (for Bandejas, big bold total) */}
                               {hasDualPrice &&
                                 (() => {
                                   const addHalf = isEligibleForHalfViatico(item);
@@ -1160,7 +1120,7 @@ export default function ServiciosPage() {
                                       : null;
                                   return (
                                     <td
-                                      className="py-2.5 px-3 text-right font-extrabold text-orange-950 bg-orange-50/40 align-top cursor-pointer border-r border-neutral-200 whitespace-nowrap"
+                                      className="py-2.5 px-3 text-right text-sm sm:text-base font-black text-orange-950 bg-orange-50/40 align-top cursor-pointer border-r border-neutral-200 whitespace-nowrap"
                                       onClick={() =>
                                         !editingCell &&
                                         setEditingCell({
@@ -1187,18 +1147,11 @@ export default function ServiciosPage() {
                                             if (e.key === 'Enter') commitInlineEdit();
                                             if (e.key === 'Escape') setEditingCell(null);
                                           }}
-                                          className="w-full px-1.5 py-0.5 border border-amber-500 rounded bg-white text-xs text-right font-bold"
+                                          className="w-full px-1.5 py-0.5 border border-amber-500 rounded bg-white text-sm text-right font-bold"
                                           autoFocus
                                         />
                                       ) : realAltARS !== null ? (
-                                        <div>
-                                          <span>$ {realAltARS.toLocaleString('es-AR')}</span>
-                                          {addHalf && (
-                                            <div className="text-[10px] font-medium text-emerald-700 mt-0.5">
-                                              + ½ Viát.
-                                            </div>
-                                          )}
-                                        </div>
+                                        <span>$ {realAltARS.toLocaleString('es-AR')}</span>
                                       ) : (
                                         <span className="text-neutral-400">—</span>
                                       )}
@@ -1265,6 +1218,41 @@ export default function ServiciosPage() {
                                   </button>
                                 </div>
                               </td>
+
+                              {/* Price USD cell (last column, toggleable) */}
+                              {showBaseUSD && (
+                                <td
+                                  className="py-2.5 px-2 text-right font-mono text-[11px] text-neutral-500 align-top cursor-pointer border-l border-neutral-200 whitespace-nowrap"
+                                  onClick={() =>
+                                    !editingCell &&
+                                    setEditingCell({
+                                      id: item.id,
+                                      field: 'priceUSD',
+                                      value: String(item.priceUSD),
+                                    })
+                                  }
+                                >
+                                  {editingCell?.id === item.id && editingCell.field === 'priceUSD' ? (
+                                    <input
+                                      type="number"
+                                      step="0.01"
+                                      value={editingCell.value}
+                                      onChange={(e) =>
+                                        setEditingCell({ ...editingCell, value: e.target.value })
+                                      }
+                                      onBlur={commitInlineEdit}
+                                      onKeyDown={(e) => {
+                                        if (e.key === 'Enter') commitInlineEdit();
+                                        if (e.key === 'Escape') setEditingCell(null);
+                                      }}
+                                      className="w-full px-1 py-0.5 border border-amber-500 rounded bg-white text-xs text-right font-bold"
+                                      autoFocus
+                                    />
+                                  ) : (
+                                    <span>USD {item.priceUSD.toFixed(2)}</span>
+                                  )}
+                                </td>
+                              )}
                             </tr>
                           );
                         })}
