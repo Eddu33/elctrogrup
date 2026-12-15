@@ -32,6 +32,7 @@ import {
 } from '@/lib/localStore';
 import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
+import { loadBrandLogosForPDF } from '@/lib/pdfLogo';
 
 export default function PresupuestoDetailPage({
   params,
@@ -44,10 +45,21 @@ export default function PresupuestoDetailPage({
   const [loading, setLoading] = useState(true);
   const [updatingStatus, setUpdatingStatus] = useState(false);
   const [showShoppingList, setShowShoppingList] = useState(false);
+  const [exportingPDF, setExportingPDF] = useState(false);
+  const [shareToast, setShareToast] = useState<string | null>(null);
+  const [watermarkUrl, setWatermarkUrl] = useState<string>('/electro-group-logo.png');
 
   useEffect(() => {
     fetchPresupuestoAndSettings();
   }, [params.id]);
+
+  useEffect(() => {
+    loadBrandLogosForPDF(companySettings?.logoUrl).then((logos) => {
+      if (logos.watermarkDataUrl) {
+        setWatermarkUrl(logos.watermarkDataUrl);
+      }
+    });
+  }, [companySettings?.logoUrl]);
 
   const fetchPresupuestoAndSettings = async () => {
     try {
@@ -145,16 +157,17 @@ export default function PresupuestoDetailPage({
     }
   };
 
-  // Generate Professional PDF
-  const handleGeneratePDF = () => {
-    if (!presupuesto) return;
+  // Build PDF with Header Logo + Centered Watermark on ALL pages
+  const buildPresupuestoPDF = async () => {
+    if (!presupuesto) return null;
     const doc = new jsPDF({
       orientation: 'portrait',
       unit: 'mm',
       format: 'a4',
     });
 
-    const primaryColor = companySettings?.brandColor || '#EAB308';
+    const logos = await loadBrandLogosForPDF(companySettings?.logoUrl);
+
     const cName = companySettings?.companyName || 'ELECTRO GROUP';
     const oName = companySettings?.ownerName || 'Pedro Espinosa Molina';
     const cuit = companySettings?.cuitDni || '20-30405060-7';
@@ -170,17 +183,24 @@ export default function PresupuestoDetailPage({
     doc.setFillColor(234, 179, 8); // #eab308
     doc.rect(0, 36, 210, 2, 'F');
 
+    // Official Logo in PDF Header
+    let textStartX = 14;
+    if (logos.headerDataUrl) {
+      doc.addImage(logos.headerDataUrl, 'PNG', 12, 5, 26, 26);
+      textStartX = 42;
+    }
+
     // Company Title in Header
     doc.setTextColor(255, 255, 255);
     doc.setFont('helvetica', 'bold');
     doc.setFontSize(18);
-    doc.text(cName, 14, 15);
+    doc.text(cName, textStartX, 15);
 
     doc.setFontSize(8);
     doc.setFont('helvetica', 'normal');
     doc.setTextColor(200, 200, 200);
-    doc.text(`Titular: ${oName}  |  CUIT: ${cuit}`, 14, 22);
-    doc.text(`Tel: ${tel}  |  Email: ${email}  |  ${address}`, 14, 28);
+    doc.text(`Titular: ${oName}  |  CUIT: ${cuit}`, textStartX, 22);
+    doc.text(`Tel: ${tel}  |  Email: ${email}  |  ${address}`, textStartX, 28);
 
     // Budget Number & Date in Header (Right side)
     doc.setFont('helvetica', 'bold');
@@ -373,16 +393,82 @@ export default function PresupuestoDetailPage({
     doc.text('Firma Instalador Responsable', 52.5, curY + 5, { align: 'center' });
     doc.text('Firma y Aclaración Cliente', 157.5, curY + 5, { align: 'center' });
 
-    doc.save(`Presupuesto_${presupuesto.number || '1001'}_${presupuesto.title.replace(/\s+/g, '_')}.pdf`);
+    // Apply Official Logo Watermark ("fondo de agua") centered on EVERY page
+    if (logos.watermarkDataUrl) {
+      const totalPages = doc.getNumberOfPages();
+      const wmSize = 135;
+      const wmX = (210 - wmSize) / 2;
+      const wmY = (297 - wmSize) / 2 + 8;
+
+      for (let p = 1; p <= totalPages; p++) {
+        doc.setPage(p);
+        doc.saveGraphicsState();
+        doc.setGState(new (doc as any).GState({ opacity: 0.14 }));
+        doc.addImage(logos.watermarkDataUrl, 'PNG', wmX, wmY, wmSize, wmSize);
+        doc.restoreGraphicsState();
+      }
+    }
+
+    const fileName = `Presupuesto_${presupuesto.number || '1001'}_${presupuesto.title.replace(/\s+/g, '_')}.pdf`;
+    return { doc, fileName };
   };
 
-  const handleWhatsAppShare = () => {
+  // Download PDF
+  const handleGeneratePDF = async () => {
     if (!presupuesto) return;
-    const phone = presupuesto.client?.phone?.replace(/\D/g, '') || '';
-    const text = encodeURIComponent(
-      `Hola ${presupuesto.client?.name || ''}! Te envío el presupuesto de *${companySettings?.companyName || 'ELECTRO GROUP'}* para el trabajo "*${presupuesto.title}*".\nTotal: *$ ${Math.round(presupuesto.total).toLocaleString('es-AR')}* (Validez: ${presupuesto.validityDays} días).\nQuedo a tu disposición ante cualquier consulta!`
-    );
-    window.open(`https://wa.me/549${phone}?text=${text}`, '_blank');
+    setExportingPDF(true);
+    try {
+      const built = await buildPresupuestoPDF();
+      if (built) {
+        built.doc.save(built.fileName);
+      }
+    } finally {
+      setExportingPDF(false);
+    }
+  };
+
+  // Share via WhatsApp / Native Share (always includes watermarked PDF)
+  const handleWhatsAppShare = async () => {
+    if (!presupuesto) return;
+    setExportingPDF(true);
+    try {
+      const built = await buildPresupuestoPDF();
+      const cName = companySettings?.companyName || 'ELECTRO GROUP';
+      const summaryText = `Hola ${presupuesto.client?.name || presupuesto.clientName || ''}! Te envío el presupuesto de *${cName}* para el trabajo "*${presupuesto.title}*".\nTotal: *$ ${Math.round(presupuesto.total).toLocaleString('es-AR')}* (Validez: ${presupuesto.validityDays} días).\nAdjunto el PDF oficial con nuestro logo.`;
+
+      if (built && typeof navigator !== 'undefined' && navigator.share) {
+        try {
+          const pdfBlob = built.doc.output('blob');
+          const pdfFile = new File([pdfBlob], built.fileName, { type: 'application/pdf' });
+          if (navigator.canShare && navigator.canShare({ files: [pdfFile] })) {
+            await navigator.share({
+              title: `Presupuesto #${presupuesto.number || '1001'} - ${cName}`,
+              text: summaryText,
+              files: [pdfFile],
+            });
+            return;
+          }
+        } catch (err: any) {
+          if (err?.name === 'AbortError') return;
+        }
+      }
+
+      // Desktop fallback: download watermarked PDF + open WhatsApp chat
+      if (built) {
+        built.doc.save(built.fileName);
+        setShareToast('PDF con fondo de agua descargado. Adjuntalo en el chat de WhatsApp.');
+        setTimeout(() => setShareToast(null), 6000);
+      }
+
+      const phone = presupuesto.client?.phone?.replace(/\D/g, '') || '';
+      const encoded = encodeURIComponent(summaryText);
+      const waUrl = phone
+        ? `https://wa.me/549${phone}?text=${encoded}`
+        : `https://wa.me/?text=${encoded}`;
+      window.open(waUrl, '_blank');
+    } finally {
+      setExportingPDF(false);
+    }
   };
 
   if (loading) {
@@ -427,7 +513,7 @@ export default function PresupuestoDetailPage({
         </div>
 
         {/* Action Buttons */}
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2 print:hidden">
           {/* Status Dropdown */}
           <select
             value={presupuesto.status}
@@ -461,23 +547,33 @@ export default function PresupuestoDetailPage({
           {/* PDF Button */}
           <button
             onClick={handleGeneratePDF}
+            disabled={exportingPDF}
             className="px-4 py-2 bg-[#eab308] hover:bg-[#ca8a04] text-neutral-950 font-bold rounded-xl text-xs flex items-center space-x-1.5 shadow-sm transition-transform active:scale-95"
           >
             <Download className="w-4 h-4 stroke-[2.5]" />
-            <span>Descargar PDF</span>
+            <span>{exportingPDF ? 'Generando...' : 'Descargar PDF'}</span>
           </button>
 
-          {/* WhatsApp Button */}
-          {presupuesto.client?.phone && (
-            <button
-              onClick={handleWhatsAppShare}
-              className="px-3.5 py-2 bg-emerald-600 hover:bg-emerald-700 text-white font-bold rounded-xl text-xs flex items-center space-x-1.5 shadow-sm transition-colors"
-              title="Compartir por WhatsApp"
-            >
-              <MessageCircle className="w-4 h-4" />
-              <span className="hidden sm:inline">WhatsApp</span>
-            </button>
-          )}
+          {/* Print Button */}
+          <button
+            onClick={() => window.print()}
+            className="px-3 py-2 bg-white hover:bg-neutral-100 border border-neutral-300 rounded-xl text-xs font-semibold text-neutral-700 flex items-center space-x-1"
+            title="Imprimir o guardar PDF desde navegador"
+          >
+            <Printer className="w-3.5 h-3.5" />
+            <span className="hidden sm:inline">Imprimir</span>
+          </button>
+
+          {/* WhatsApp / Share Button (Always available, sends/downloads watermarked PDF) */}
+          <button
+            onClick={handleWhatsAppShare}
+            disabled={exportingPDF}
+            className="px-3.5 py-2 bg-emerald-600 hover:bg-emerald-700 text-white font-bold rounded-xl text-xs flex items-center space-x-1.5 shadow-sm transition-colors"
+            title="Compartir PDF con fondo de agua por WhatsApp"
+          >
+            <MessageCircle className="w-4 h-4" />
+            <span className="hidden sm:inline">WhatsApp</span>
+          </button>
 
           {/* Shopping list button */}
           <button
@@ -508,6 +604,14 @@ export default function PresupuestoDetailPage({
           </button>
         </div>
       </div>
+
+      {/* Share notification toast */}
+      {shareToast && (
+        <div className="bg-emerald-50 border border-emerald-300 text-emerald-900 px-4 py-3 rounded-xl text-xs font-semibold flex items-center space-x-2 print:hidden">
+          <Check className="w-4 h-4 text-emerald-600 shrink-0" />
+          <span>{shareToast}</span>
+        </div>
+      )}
 
       {/* Shopping List Modal / Slide-down */}
       {showShoppingList && (
@@ -543,8 +647,43 @@ export default function PresupuestoDetailPage({
         </div>
       )}
 
-      {/* Main Budget Card */}
-      <div className="bg-white rounded-2xl border border-neutral-200/90 shadow-sm p-6 sm:p-8 space-y-6">
+      {/* Main Budget Card (with official logo watermark on screen & print) */}
+      <div className="bg-white rounded-2xl border border-neutral-200/90 shadow-sm p-6 sm:p-8 space-y-6 relative overflow-hidden">
+        {/* Centered Logo Watermark ("Fondo de agua") */}
+        <div
+          aria-hidden="true"
+          className="pointer-events-none select-none absolute inset-0 flex items-center justify-center z-0"
+        >
+          <img
+            src={watermarkUrl}
+            alt=""
+            className="w-80 sm:w-[420px] h-auto opacity-[0.10] print:opacity-[0.14] object-contain"
+          />
+        </div>
+
+        {/* Content layer above watermark */}
+        <div className="relative z-10 space-y-6">
+          {/* Print Header with Official Logo */}
+          <div className="hidden print:flex items-center justify-between bg-[#0f1014] text-white p-4 rounded-xl border-b-4 border-[#eab308]">
+            <div className="flex items-center space-x-3">
+              <img
+                src={companySettings?.logoUrl || '/electro-group-logo.png'}
+                alt={companySettings?.companyName || 'ELECTRO GROUP'}
+                className="w-14 h-14 object-contain rounded-lg"
+              />
+              <div>
+                <div className="font-black text-lg">{companySettings?.companyName || 'ELECTRO GROUP'}</div>
+                <div className="text-[11px] text-neutral-300">
+                  {companySettings?.ownerName || 'Pedro Espinosa Molina'} · Tel: {companySettings?.phone || '3512477860'}
+                </div>
+              </div>
+            </div>
+            <div className="text-right">
+              <div className="font-black text-[#eab308]">PRESUPUESTO #{presupuesto.number || 1001}</div>
+              <div className="text-xs text-neutral-300">{formatDate(presupuesto.date || presupuesto.createdAt)}</div>
+            </div>
+          </div>
+
         {/* Header Summary */}
         <div className="grid grid-cols-1 md:grid-cols-3 gap-4 p-4 bg-neutral-50 rounded-xl border border-neutral-200 text-xs text-neutral-700">
           <div>
@@ -683,6 +822,7 @@ export default function PresupuestoDetailPage({
               Equivalente: USD ${(presupuesto.total / presupuesto.dollarRate).toFixed(2)}
             </div>
           </div>
+        </div>
         </div>
       </div>
     </div>

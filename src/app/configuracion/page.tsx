@@ -73,6 +73,14 @@ export default function ConfiguracionPage() {
       });
       if (res.ok) {
         setSaved(true);
+        window.dispatchEvent(
+          new CustomEvent('companySettingsUpdated', {
+            detail: { companyName: settings.companyName, logoUrl: settings.logoUrl },
+          })
+        );
+        if (updateMaterialsOnSave) {
+          window.dispatchEvent(new CustomEvent('dollarRateUpdated', { detail: settings.dollarRate }));
+        }
         setTimeout(() => setSaved(false), 3500);
       }
     } catch (err) {
@@ -132,12 +140,13 @@ export default function ConfiguracionPage() {
           </div>
 
           <div className="flex items-center space-x-5">
-            {/* Logo Preview matching Screenshot 2 */}
-            <div className="w-24 h-24 rounded-xl border border-dashed border-neutral-300 bg-neutral-900 p-2 flex flex-col items-center justify-center text-center shadow-inner relative overflow-hidden group">
-              <Zap className="w-6 h-6 text-[#eab308] fill-current mb-0.5" />
-              <span className="text-[10px] font-black tracking-wider text-white uppercase leading-tight">
-                {settings.companyName}
-              </span>
+            {/* Logo Preview */}
+            <div className="w-24 h-24 rounded-xl border border-dashed border-neutral-300 bg-[#111317] p-1 flex items-center justify-center shadow-inner relative overflow-hidden">
+              <img
+                src={settings.logoUrl || '/electro-group-logo.png'}
+                alt={settings.companyName}
+                className="w-full h-full object-contain rounded-lg"
+              />
             </div>
 
             <div className="flex items-center space-x-3">

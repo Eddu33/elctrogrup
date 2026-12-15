@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import {
@@ -8,13 +8,13 @@ import {
   FileText,
   Users,
   Settings,
-  Zap,
   Package,
   FileSpreadsheet,
   TrendingUp,
   RefreshCw,
   X,
-  Check
+  Check,
+  Menu,
 } from 'lucide-react';
 
 export default function Navbar() {
@@ -25,8 +25,10 @@ export default function Navbar() {
   const [loadingRate, setLoadingRate] = useState(false);
   const [syncStatus, setSyncStatus] = useState<'synced' | 'saving' | 'offline'>('synced');
   const [companyName, setCompanyName] = useState('ELECTRO GROUP');
-  const [brandColor, setBrandColor] = useState('#EAB308');
+  const [logoUrl, setLogoUrl] = useState<string>('');
   const [servicesTitle, setServicesTitle] = useState('Servicios 2026');
+  const [menuOpen, setMenuOpen] = useState(false);
+  const menuRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
     fetchSettings();
@@ -41,13 +43,32 @@ export default function Navbar() {
         setServicesTitle(e.detail);
       }
     };
+    const handleSettingsEvent = (e: any) => {
+      if (e.detail) {
+        if (e.detail.companyName) setCompanyName(e.detail.companyName);
+        if (e.detail.logoUrl !== undefined) setLogoUrl(e.detail.logoUrl);
+      }
+    };
+    const handleClickOutside = (e: MouseEvent) => {
+      if (menuRef.current && !menuRef.current.contains(e.target as Node)) {
+        setMenuOpen(false);
+      }
+    };
     window.addEventListener('dollarRateUpdated', handleDollarEvent);
     window.addEventListener('servicesTitleUpdated', handleTitleEvent);
+    window.addEventListener('companySettingsUpdated', handleSettingsEvent);
+    document.addEventListener('mousedown', handleClickOutside);
     return () => {
       window.removeEventListener('dollarRateUpdated', handleDollarEvent);
       window.removeEventListener('servicesTitleUpdated', handleTitleEvent);
+      window.removeEventListener('companySettingsUpdated', handleSettingsEvent);
+      document.removeEventListener('mousedown', handleClickOutside);
     };
   }, []);
+
+  useEffect(() => {
+    setMenuOpen(false);
+  }, [pathname]);
 
   const fetchSettings = async () => {
     try {
@@ -59,7 +80,7 @@ export default function Navbar() {
           setNewRate(data.dollarRate.toString());
         }
         if (data.companyName) setCompanyName(data.companyName);
-        if (data.brandColor) setBrandColor(data.brandColor);
+        if (data.logoUrl) setLogoUrl(data.logoUrl);
         if (data.servicesTitle) setServicesTitle(data.servicesTitle);
       }
     } catch {
@@ -118,108 +139,83 @@ export default function Navbar() {
 
   return (
     <>
-      <header className="bg-[#0f1014] text-white border-b border-neutral-800 sticky top-0 z-50 shadow-md">
+      <header className="bg-[#0f1014] text-white border-b border-neutral-800 sticky top-0 z-50 shadow-md print:hidden">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between">
-          {/* Left Brand and Navigation */}
-          <div className="flex items-center space-x-6">
-            <Link href="/" className="flex items-center space-x-2 group">
-              <div className="w-9 h-9 rounded-lg bg-[#eab308] flex items-center justify-center text-black font-black shadow-sm group-hover:scale-105 transition-transform">
-                <Zap className="w-5 h-5 fill-current text-black" />
-              </div>
-              <div className="flex flex-col">
-                <span className="text-[10px] tracking-wider uppercase text-neutral-400 font-semibold leading-none">
-                  Tableros Realistas
-                </span>
-                <span className="text-base font-extrabold tracking-tight text-white group-hover:text-[#eab308] transition-colors leading-tight">
-                  {companyName}
-                </span>
-              </div>
-            </Link>
-
-            {/* Desktop Nav items */}
-            <nav className="hidden md:flex items-center space-x-1 lg:space-x-2">
-              {navLinks.map((item) => {
-                const Icon = item.icon;
-                const isActive = pathname === item.href || (item.href !== '/' && pathname.startsWith(item.href));
-                return (
-                  <Link
-                    key={item.href}
-                    href={item.href}
-                    className={`flex items-center space-x-1.5 px-3 py-1.5 rounded-md text-sm font-medium transition-colors ${
-                      isActive
-                        ? 'bg-neutral-800 text-white font-semibold'
-                        : 'text-neutral-300 hover:text-white hover:bg-neutral-800/60'
-                    }`}
-                  >
-                    <Icon className="w-4 h-4 text-neutral-400" />
-                    <span>{item.label}</span>
-                  </Link>
-                );
-              })}
-            </nav>
-          </div>
-
-          {/* Right Tools & User Info */}
-          <div className="flex items-center space-x-3 sm:space-x-4">
-            {/* Dollar Rate Badge / Action */}
+          {/* Left: Hamburger Menu + Logo + Company Name */}
+          <div className="flex items-center space-x-3 relative" ref={menuRef}>
             <button
-              onClick={() => setShowDollarModal(true)}
-              className="flex items-center space-x-1.5 px-2.5 py-1 bg-neutral-800/80 hover:bg-neutral-800 rounded-md border border-neutral-700 text-xs font-semibold text-neutral-200 transition-all cursor-pointer"
-              title="Click para cambiar cotización del dólar"
+              type="button"
+              onClick={() => setMenuOpen((prev) => !prev)}
+              aria-label="Abrir menú de opciones"
+              className="p-2 rounded-lg bg-neutral-900 hover:bg-neutral-800 border border-neutral-800 text-neutral-200 hover:text-[#eab308] transition-colors focus:outline-none"
             >
-              <TrendingUp className="w-3.5 h-3.5 text-[#eab308]" />
-              <span>USD: ${dollarRate.toLocaleString('es-AR')}</span>
+              {menuOpen ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
             </button>
 
-            {/* Currency Selector matching screenshot "AR AR v" */}
-            <div className="hidden sm:flex items-center space-x-1 px-2 py-1 bg-neutral-900 border border-neutral-800 rounded text-xs font-medium text-neutral-300">
-              <span>AR AR</span>
-              <span className="text-[10px] text-neutral-500">▼</span>
-            </div>
-
-            {/* Mis herramientas link */}
-            <Link
-              href="/materiales"
-              className="hidden lg:inline-flex text-xs font-semibold text-[#eab308] hover:underline"
-            >
-              Mis herramientas
+            <Link href="/" className="flex items-center space-x-3 group">
+              <img
+                src={logoUrl || '/electro-group-logo.png'}
+                alt={companyName}
+                className="h-10 w-auto rounded-lg object-contain border border-neutral-800 bg-[#111317] group-hover:scale-105 transition-transform"
+              />
+              <span className="text-base sm:text-lg font-extrabold tracking-tight text-white group-hover:text-[#eab308] transition-colors">
+                {companyName}
+              </span>
             </Link>
 
-            {/* Company text badge */}
-            <span className="hidden sm:inline-block text-xs font-extrabold tracking-wide text-neutral-200 uppercase">
-              {companyName}
-            </span>
-
-            {/* User Avatar Circle "EL" */}
-            <div className="w-8 h-8 rounded-full bg-[#eab308] text-black font-extrabold text-xs flex items-center justify-center shadow-inner select-none cursor-pointer">
-              EL
-            </div>
+            {/* Hamburger Dropdown Menu */}
+            {menuOpen && (
+              <div className="absolute left-0 top-14 w-64 bg-[#14161c] border border-neutral-800 rounded-2xl shadow-2xl py-2 z-50 animate-in fade-in slide-in-from-top-2 duration-150">
+                <div className="px-4 py-2 border-b border-neutral-800/80 text-[10px] font-bold uppercase tracking-wider text-neutral-400">
+                  Menú de Opciones
+                </div>
+                <nav className="py-1.5 px-2 space-y-1">
+                  {navLinks.map((item) => {
+                    const Icon = item.icon;
+                    const isActive =
+                      pathname === item.href ||
+                      (item.href !== '/' && pathname.startsWith(item.href));
+                    return (
+                      <Link
+                        key={item.href}
+                        href={item.href}
+                        onClick={() => setMenuOpen(false)}
+                        className={`flex items-center space-x-3 px-3 py-2.5 rounded-xl text-sm font-semibold transition-colors ${
+                          isActive
+                            ? 'bg-[#eab308] text-neutral-950 font-bold'
+                            : 'text-neutral-200 hover:bg-neutral-800/80 hover:text-white'
+                        }`}
+                      >
+                        <Icon
+                          className={`w-4 h-4 ${
+                            isActive ? 'text-neutral-950' : 'text-[#eab308]'
+                          }`}
+                        />
+                        <span className="truncate">{item.label}</span>
+                      </Link>
+                    );
+                  })}
+                </nav>
+              </div>
+            )}
           </div>
-        </div>
 
-        {/* Mobile Navigation bar */}
-        <div className="md:hidden flex items-center justify-around border-t border-neutral-800 py-2 px-2 bg-[#121318]">
-          {navLinks.map((item) => {
-            const Icon = item.icon;
-            const isActive = pathname === item.href;
-            return (
-              <Link
-                key={item.href}
-                href={item.href}
-                className={`flex flex-col items-center py-1 px-2 rounded text-xs ${
-                  isActive ? 'text-[#eab308] font-bold' : 'text-neutral-400'
-                }`}
-              >
-                <Icon className="w-4 h-4 mb-0.5" />
-                <span className="text-[10px]">{item.label.split(' ')[0]}</span>
-              </Link>
-            );
-          })}
+          {/* Right: USD Rate Visualization */}
+          <div className="flex items-center">
+            <button
+              onClick={() => setShowDollarModal(true)}
+              className="flex items-center space-x-2 px-3.5 py-2 bg-neutral-900 hover:bg-neutral-800 rounded-xl border border-neutral-700 text-xs sm:text-sm font-bold text-white transition-all cursor-pointer shadow-xs"
+              title="Click para cambiar cotización del dólar"
+            >
+              <TrendingUp className="w-4 h-4 text-[#eab308]" />
+              <span>USD: ${dollarRate.toLocaleString('es-AR')}</span>
+            </button>
+          </div>
         </div>
       </header>
 
       {/* Synchronized status bar matching screenshot */}
-      <div className="bg-[#f3f4f6] border-b border-neutral-200 text-neutral-600 text-xs py-1.5 px-4 text-center sm:text-left flex items-center justify-between max-w-7xl mx-auto">
+      <div className="bg-[#f3f4f6] border-b border-neutral-200 text-neutral-600 text-xs py-1.5 px-4 text-center sm:text-left flex items-center justify-between max-w-7xl mx-auto print:hidden">
         <div className="flex items-center space-x-2">
           <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span>
           <span>
