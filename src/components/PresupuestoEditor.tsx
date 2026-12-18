@@ -343,12 +343,16 @@ export default function PresupuestoEditor({
     }
 
     setSaving(true);
+    const matchedClient = selectedClientId
+      ? clients.find((c) => c.id === selectedClientId) || null
+      : null;
     const payload = {
       title,
       obra,
       status,
       clientId: selectedClientId || null,
       clientName: clientName || null,
+      client: matchedClient,
       date,
       validityDays,
       dollarRate,

@@ -47,19 +47,11 @@ export default function PresupuestoDetailPage({
   const [showShoppingList, setShowShoppingList] = useState(false);
   const [exportingPDF, setExportingPDF] = useState(false);
   const [shareToast, setShareToast] = useState<string | null>(null);
-  const [watermarkUrl, setWatermarkUrl] = useState<string>('/electro-group-logo.png');
+  const [docType, setDocType] = useState<'PRESUPUESTO' | 'FACTURA' | 'RECIBO'>('PRESUPUESTO');
 
   useEffect(() => {
     fetchPresupuestoAndSettings();
   }, [params.id]);
-
-  useEffect(() => {
-    loadBrandLogosForPDF(companySettings?.logoUrl).then((logos) => {
-      if (logos.watermarkDataUrl) {
-        setWatermarkUrl(logos.watermarkDataUrl);
-      }
-    });
-  }, [companySettings?.logoUrl]);
 
   const fetchPresupuestoAndSettings = async () => {
     try {
@@ -157,8 +149,20 @@ export default function PresupuestoDetailPage({
     }
   };
 
-  // Build PDF with Header Logo + Centered Watermark on ALL pages
-  const buildPresupuestoPDF = async () => {
+  const formatPDFMoney = (amount: number, alwaysDecimals = false) => {
+    const val = Number(amount) || 0;
+    const hasDecimals = Math.abs(val - Math.round(val)) > 0.001;
+    return (
+      '$' +
+      val.toLocaleString('es-AR', {
+        minimumFractionDigits: alwaysDecimals ? 2 : hasDecimals ? 2 : 0,
+        maximumFractionDigits: 2,
+      })
+    );
+  };
+
+  // Build PDF (Presupuesto / Factura / Recibo) — No watermark, no signatures, no USD, only $ prices
+  const buildPresupuestoPDF = async (selectedType: 'PRESUPUESTO' | 'FACTURA' | 'RECIBO' = docType) => {
     if (!presupuesto) return null;
     const doc = new jsPDF({
       orientation: 'portrait',
@@ -175,12 +179,12 @@ export default function PresupuestoDetailPage({
     const email = companySettings?.email || 'contacto@electrogroup.com.ar';
     const address = companySettings?.address || 'Córdoba, Argentina';
 
-    // Header bar (Black banner)
+    // Header bar (Black banner with all company info)
     doc.setFillColor(15, 16, 20);
     doc.rect(0, 0, 210, 36, 'F');
 
     // Yellow accent stripe
-    doc.setFillColor(234, 179, 8); // #eab308
+    doc.setFillColor(234, 179, 8);
     doc.rect(0, 36, 210, 2, 'F');
 
     // Official Logo in PDF Header
@@ -202,81 +206,110 @@ export default function PresupuestoDetailPage({
     doc.text(`Titular: ${oName}  |  CUIT: ${cuit}`, textStartX, 22);
     doc.text(`Tel: ${tel}  |  Email: ${email}  |  ${address}`, textStartX, 28);
 
-    // Budget Number & Date in Header (Right side)
+    // Document Type, Number & Date in Header (Right side)
     doc.setFont('helvetica', 'bold');
     doc.setFontSize(14);
     doc.setTextColor(234, 179, 8);
-    doc.text(`PRESUPUESTO #${presupuesto.number || '1001'}`, 196, 15, { align: 'right' });
+    doc.text(`${selectedType} #${presupuesto.number || '1001'}`, 196, 15, { align: 'right' });
 
     doc.setFontSize(9);
     doc.setFont('helvetica', 'normal');
     doc.setTextColor(220, 220, 220);
     doc.text(`Fecha: ${formatDate(presupuesto.date || presupuesto.createdAt)}`, 196, 22, { align: 'right' });
-    doc.text(`Validez: ${presupuesto.validityDays} días`, 196, 28, { align: 'right' });
+    if (selectedType === 'PRESUPUESTO') {
+      doc.text(`Validez: ${presupuesto.validityDays} días`, 196, 28, { align: 'right' });
+    } else if (selectedType === 'FACTURA') {
+      doc.text('Comprobante de Servicio', 196, 28, { align: 'right' });
+    } else {
+      doc.text('Comprobante de Pago', 196, 28, { align: 'right' });
+    }
 
-    // Client and Work Info Box
+    // DATOS DEL CLIENTE: Big Work Title + Vertical Client Details only
     let curY = 44;
-    doc.setDrawColor(220, 220, 220);
-    doc.setFillColor(248, 249, 250);
-    doc.roundedRect(14, curY, 182, 28, 2, 2, 'FD');
+    const clientFullName = presupuesto.client?.name || presupuesto.clientName || '—';
+    const clientAddress =
+      [presupuesto.client?.address, presupuesto.client?.city].filter(Boolean).join(', ') ||
+      (presupuesto.obra && presupuesto.obra !== 'Sin obra' ? presupuesto.obra : '—');
+    const clientPhone = presupuesto.client?.phone || '—';
+    const clientEmail = presupuesto.client?.email || '—';
 
+    doc.setDrawColor(225, 228, 232);
+    doc.setFillColor(248, 249, 250);
+    doc.roundedRect(14, curY, 182, 41, 2, 2, 'FD');
+
+    // Big title: Work to be done
     doc.setTextColor(15, 16, 20);
     doc.setFont('helvetica', 'bold');
-    doc.setFontSize(11);
-    doc.text(`Trabajo: ${presupuesto.title}`, 18, curY + 7);
+    doc.setFontSize(13);
+    const titleText = doc.splitTextToSize(String(presupuesto.title || 'Trabajo eléctrico'), 172)[0];
+    doc.text(titleText, 18, curY + 8);
 
-    doc.setFontSize(9);
-    doc.setFont('helvetica', 'normal');
-    doc.setTextColor(80, 80, 80);
-    const clientStr = presupuesto.client?.name || presupuesto.clientName || 'Cliente Particular';
-    const clientPhone = presupuesto.client?.phone ? `  |  Tel: ${presupuesto.client.phone}` : '';
-    const clientCuit = presupuesto.client?.cuitDni ? `  |  CUIT/DNI: ${presupuesto.client.cuitDni}` : '';
-    doc.text(`Cliente: ${clientStr}${clientCuit}${clientPhone}`, 18, curY + 14);
-    doc.text(`Obra / Ubicación: ${presupuesto.obra || 'Sin obra'}`, 18, curY + 20);
+    // Vertical Client Data
+    doc.setFontSize(9.5);
+    doc.setTextColor(55, 65, 81);
+    const verticalLines = [
+      { label: 'Apellido y Nombre:', value: clientFullName },
+      { label: 'Dirección de la Obra:', value: clientAddress },
+      { label: 'Cel:', value: clientPhone },
+      { label: 'Email:', value: clientEmail },
+    ];
 
-    // Dollar rate note
-    doc.setTextColor(160, 110, 0);
-    doc.setFont('helvetica', 'bold');
-    doc.setFontSize(8);
-    doc.text(`Cotización Dólar de referencia: $${presupuesto.dollarRate} ARS`, 192, curY + 20, { align: 'right' });
-
-    curY += 34;
-
-    // Table 1: Materials
-    if (presupuesto.materials && presupuesto.materials.length > 0) {
+    let lineY = curY + 16;
+    for (const item of verticalLines) {
       doc.setFont('helvetica', 'bold');
-      doc.setFontSize(10);
-      doc.setTextColor(15, 16, 20);
-      doc.text('1. LISTA DE MATERIALES E INSUMOS ELÉCTRICOS', 14, curY);
+      doc.text(item.label, 18, lineY);
+      const labelWidth = doc.getTextWidth(item.label + ' ');
+      doc.setFont('helvetica', 'normal');
+      doc.text(String(item.value), 18 + labelWidth, lineY);
+      lineY += 6;
+    }
 
-      const matBody = presupuesto.materials.map((m: any, idx: number) => [
-        (idx + 1).toString(),
+    curY += 48;
+
+    // Receipt confirmation banner when RECIBO
+    if (selectedType === 'RECIBO') {
+      doc.setFillColor(243, 244, 246);
+      doc.roundedRect(14, curY, 182, 14, 2, 2, 'F');
+      doc.setFont('helvetica', 'normal');
+      doc.setFontSize(9);
+      doc.setTextColor(31, 41, 55);
+      const receiptMsg = doc.splitTextToSize(
+        `Recibimos de ${clientFullName} la suma de ${formatPDFMoney(presupuesto.total, true)} en concepto de pago por: ${presupuesto.title}.`,
+        174
+      );
+      doc.text(receiptMsg, 18, curY + 6);
+      curY += 20;
+    }
+
+    // Table 1: Materials (only $ prices, no USD, no subtotal label)
+    if (presupuesto.materials && presupuesto.materials.length > 0) {
+      const matBody = presupuesto.materials.map((m: any) => [
         m.name + (m.notes ? `\n(${m.notes})` : ''),
         `${m.quantity} ${m.unit}`,
-        `$ ${m.unitPriceARS.toLocaleString('es-AR')}`,
-        `$ ${Math.round(m.subtotalARS).toLocaleString('es-AR')}`,
+        formatPDFMoney(m.unitPriceARS),
+        formatPDFMoney(m.subtotalARS),
       ]);
 
       autoTable(doc, {
-        startY: curY + 3,
-        head: [['#', 'Material', 'Cant.', 'Precio Unit. (ARS)', 'Subtotal (ARS)']],
+        startY: curY,
+        head: [['Materiales', 'Cant.', 'Precio Unit.', 'Total']],
         body: matBody,
         theme: 'striped',
         headStyles: {
           fillColor: [15, 16, 20],
           textColor: [255, 255, 255],
           fontStyle: 'bold',
-          fontSize: 8,
+          fontSize: 9,
         },
         bodyStyles: {
-          fontSize: 8,
+          fontSize: 8.5,
+          textColor: [31, 41, 55],
         },
         columnStyles: {
-          0: { cellWidth: 10, halign: 'center' },
-          1: { cellWidth: 95 },
-          2: { cellWidth: 22, halign: 'center' },
-          3: { cellWidth: 28, halign: 'right' },
-          4: { cellWidth: 27, halign: 'right', fontStyle: 'bold' },
+          0: { cellWidth: 102 },
+          1: { cellWidth: 24, halign: 'center' },
+          2: { cellWidth: 28, halign: 'right' },
+          3: { cellWidth: 28, halign: 'right', fontStyle: 'bold' },
         },
         margin: { left: 14, right: 14 },
       });
@@ -284,141 +317,119 @@ export default function PresupuestoDetailPage({
       curY = (doc as any).lastAutoTable.finalY + 8;
     }
 
-    // Table 2: Labor
+    // Table 2: Labor (matching exact style of user's example screenshot)
     if (presupuesto.labors && presupuesto.labors.length > 0) {
-      doc.setFont('helvetica', 'bold');
-      doc.setFontSize(10);
-      doc.setTextColor(15, 16, 20);
-      doc.text('2. MANO DE OBRA Y TAREAS DE INSTALACIÓN', 14, curY);
-
-      const laborBody = presupuesto.labors.map((l: any, idx: number) => [
-        (idx + 1).toString(),
+      const laborBody = presupuesto.labors.map((l: any) => [
         l.description,
         `${l.quantity} ${l.unit}`,
-        `$ ${l.unitPrice.toLocaleString('es-AR')}`,
-        `$ ${Math.round(l.subtotal).toLocaleString('es-AR')}`,
+        formatPDFMoney(l.unitPrice),
+        formatPDFMoney(l.subtotal),
       ]);
 
       autoTable(doc, {
-        startY: curY + 3,
-        head: [['#', 'Descripción de Tarea', 'Cant.', 'Precio Unit. (ARS)', 'Subtotal (ARS)']],
+        startY: curY,
+        head: [['Mano de Obra', 'Cant.', 'Precio Unit.', 'Total']],
         body: laborBody,
         theme: 'striped',
         headStyles: {
           fillColor: [15, 16, 20],
           textColor: [255, 255, 255],
           fontStyle: 'bold',
-          fontSize: 8,
+          fontSize: 9,
         },
         bodyStyles: {
-          fontSize: 8,
+          fontSize: 8.5,
+          textColor: [31, 41, 55],
         },
         columnStyles: {
-          0: { cellWidth: 10, halign: 'center' },
-          1: { cellWidth: 95 },
-          2: { cellWidth: 22, halign: 'center' },
-          3: { cellWidth: 28, halign: 'right' },
-          4: { cellWidth: 27, halign: 'right', fontStyle: 'bold' },
+          0: { cellWidth: 102 },
+          1: { cellWidth: 24, halign: 'center' },
+          2: { cellWidth: 28, halign: 'right' },
+          3: { cellWidth: 28, halign: 'right', fontStyle: 'bold' },
         },
         margin: { left: 14, right: 14 },
       });
 
-      curY = (doc as any).lastAutoTable.finalY + 8;
+      curY = (doc as any).lastAutoTable.finalY + 10;
     }
 
-    // Check if we need a new page for totals & footer
-    if (curY > 230) {
+    if (curY > 235) {
       doc.addPage();
       curY = 20;
     }
 
-    // Totals Box
-    doc.setDrawColor(220, 220, 220);
-    doc.setFillColor(254, 252, 232); // amber-50
-    doc.roundedRect(110, curY, 86, 32, 2, 2, 'FD');
+    // Totals Box (clean gray box on the right, NO "Sub total", NO USD)
+    const subGeneral = (presupuesto.subtotalMaterials || 0) + (presupuesto.subtotalLabor || 0);
+    const discPct = presupuesto.discountPercent || 0;
+    const taxPct = presupuesto.taxPercent || 0;
+    const discAmt = subGeneral * (discPct / 100);
+    const taxAmt = (subGeneral - discAmt) * (taxPct / 100);
 
+    const extraRows: { label: string; value: string }[] = [];
+    if (discPct > 0) {
+      extraRows.push({
+        label: `Descuento (${discPct}%)`,
+        value: formatPDFMoney(-discAmt, true),
+      });
+    }
+    if (taxPct > 0) {
+      extraRows.push({
+        label: `IVA (${taxPct}%)`,
+        value: formatPDFMoney(taxAmt, true),
+      });
+    }
+
+    const boxHeight = 16 + extraRows.length * 7;
+    doc.setFillColor(243, 245, 247);
+    doc.rect(104, curY, 92, boxHeight, 'F');
+
+    let boxY = curY + 7;
     doc.setFont('helvetica', 'normal');
-    doc.setFontSize(8.5);
-    doc.setTextColor(70, 70, 70);
-    doc.text('Subtotal Materiales:', 115, curY + 6);
-    doc.text(`$ ${Math.round(presupuesto.subtotalMaterials).toLocaleString('es-AR')}`, 192, curY + 6, { align: 'right' });
-
-    doc.text('Subtotal Mano de Obra:', 115, curY + 12);
-    doc.text(`$ ${Math.round(presupuesto.subtotalLabor).toLocaleString('es-AR')}`, 192, curY + 12, { align: 'right' });
-
-    doc.setDrawColor(234, 179, 8);
-    doc.line(115, curY + 16, 192, curY + 16);
+    doc.setFontSize(9.5);
+    doc.setTextColor(55, 65, 81);
+    for (const row of extraRows) {
+      doc.text(row.label, 110, boxY);
+      doc.text(row.value, 190, boxY, { align: 'right' });
+      boxY += 7;
+    }
 
     doc.setFont('helvetica', 'bold');
     doc.setFontSize(12);
     doc.setTextColor(15, 16, 20);
-    doc.text('TOTAL:', 115, curY + 24);
-    doc.setTextColor(180, 83, 9); // amber-700
-    doc.text(`$ ${Math.round(presupuesto.total).toLocaleString('es-AR')}`, 192, curY + 24, { align: 'right' });
+    const totalLabel = selectedType === 'RECIBO' ? 'TOTAL ABONADO' : 'TOTAL';
+    doc.text(totalLabel, 110, boxY + 2);
+    doc.text(formatPDFMoney(presupuesto.total, true), 190, boxY + 2, { align: 'right' });
 
-    doc.setFontSize(7.5);
-    doc.setTextColor(120, 120, 120);
-    const usdVal = (presupuesto.total / (presupuesto.dollarRate || 1)).toFixed(2);
-    doc.text(`(Aprox. USD ${usdVal} @ $${presupuesto.dollarRate})`, 192, curY + 29, { align: 'right' });
+    // Terms / Notes on Left side (only for Presupuesto / Factura)
+    if (selectedType === 'PRESUPUESTO' && presupuesto.terms) {
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(8);
+      doc.setTextColor(31, 41, 55);
+      doc.text('Condiciones:', 14, curY + 5);
 
-    // Terms / Conditions on Left side
-    doc.setFont('helvetica', 'bold');
-    doc.setFontSize(8);
-    doc.setTextColor(15, 16, 20);
-    doc.text('Condiciones de Servicio:', 14, curY + 5);
-
-    doc.setFont('helvetica', 'normal');
-    doc.setFontSize(7.5);
-    doc.setTextColor(90, 90, 90);
-    const termsLines = doc.splitTextToSize(
-      presupuesto.terms ||
-        'Presupuesto válido por 15 días corridos. Precios sujetos a variación del dólar oficial/blue.',
-      90
-    );
-    doc.text(termsLines, 14, curY + 10);
-
-    // Signatures at bottom
-    curY += 45;
-    if (curY > 260) {
-      doc.addPage();
-      curY = 30;
+      doc.setFont('helvetica', 'normal');
+      doc.setFontSize(7.5);
+      doc.setTextColor(90, 90, 90);
+      const termsLines = doc.splitTextToSize(presupuesto.terms, 82);
+      doc.text(termsLines, 14, curY + 10);
     }
 
-    doc.setDrawColor(180, 180, 180);
-    doc.line(25, curY, 80, curY);
-    doc.line(130, curY, 185, curY);
-
-    doc.setFontSize(8);
-    doc.setTextColor(100, 100, 100);
-    doc.text('Firma Instalador Responsable', 52.5, curY + 5, { align: 'center' });
-    doc.text('Firma y Aclaración Cliente', 157.5, curY + 5, { align: 'center' });
-
-    // Apply Official Logo Watermark ("fondo de agua") centered on EVERY page
-    if (logos.watermarkDataUrl) {
-      const totalPages = doc.getNumberOfPages();
-      const wmSize = 135;
-      const wmX = (210 - wmSize) / 2;
-      const wmY = (297 - wmSize) / 2 + 8;
-
-      for (let p = 1; p <= totalPages; p++) {
-        doc.setPage(p);
-        doc.saveGraphicsState();
-        doc.setGState(new (doc as any).GState({ opacity: 0.14 }));
-        doc.addImage(logos.watermarkDataUrl, 'PNG', wmX, wmY, wmSize, wmSize);
-        doc.restoreGraphicsState();
-      }
-    }
-
-    const fileName = `Presupuesto_${presupuesto.number || '1001'}_${presupuesto.title.replace(/\s+/g, '_')}.pdf`;
+    const prefix =
+      selectedType === 'FACTURA'
+        ? 'Factura'
+        : selectedType === 'RECIBO'
+        ? 'Recibo'
+        : 'Presupuesto';
+    const fileName = `${prefix}_${presupuesto.number || '1001'}_${presupuesto.title.replace(/\s+/g, '_')}.pdf`;
     return { doc, fileName };
   };
 
   // Download PDF
-  const handleGeneratePDF = async () => {
+  const handleGeneratePDF = async (selectedType: 'PRESUPUESTO' | 'FACTURA' | 'RECIBO' = docType) => {
     if (!presupuesto) return;
     setExportingPDF(true);
     try {
-      const built = await buildPresupuestoPDF();
+      const built = await buildPresupuestoPDF(selectedType);
       if (built) {
         built.doc.save(built.fileName);
       }
@@ -427,14 +438,16 @@ export default function PresupuestoDetailPage({
     }
   };
 
-  // Share via WhatsApp / Native Share (always includes watermarked PDF)
+  // Share via WhatsApp / Native Share
   const handleWhatsAppShare = async () => {
     if (!presupuesto) return;
     setExportingPDF(true);
     try {
-      const built = await buildPresupuestoPDF();
+      const built = await buildPresupuestoPDF(docType);
       const cName = companySettings?.companyName || 'ELECTRO GROUP';
-      const summaryText = `Hola ${presupuesto.client?.name || presupuesto.clientName || ''}! Te envío el presupuesto de *${cName}* para el trabajo "*${presupuesto.title}*".\nTotal: *$ ${Math.round(presupuesto.total).toLocaleString('es-AR')}* (Validez: ${presupuesto.validityDays} días).\nAdjunto el PDF oficial con nuestro logo.`;
+      const docNameLower =
+        docType === 'FACTURA' ? 'la factura' : docType === 'RECIBO' ? 'el recibo' : 'el presupuesto';
+      const summaryText = `Hola ${presupuesto.client?.name || presupuesto.clientName || ''}! Te envío ${docNameLower} de *${cName}* por el trabajo "*${presupuesto.title}*".\nTotal: *${formatPDFMoney(presupuesto.total)}*.`;
 
       if (built && typeof navigator !== 'undefined' && navigator.share) {
         try {
@@ -442,7 +455,7 @@ export default function PresupuestoDetailPage({
           const pdfFile = new File([pdfBlob], built.fileName, { type: 'application/pdf' });
           if (navigator.canShare && navigator.canShare({ files: [pdfFile] })) {
             await navigator.share({
-              title: `Presupuesto #${presupuesto.number || '1001'} - ${cName}`,
+              title: `${docType} #${presupuesto.number || '1001'} - ${cName}`,
               text: summaryText,
               files: [pdfFile],
             });
@@ -453,10 +466,10 @@ export default function PresupuestoDetailPage({
         }
       }
 
-      // Desktop fallback: download watermarked PDF + open WhatsApp chat
+      // Desktop fallback: download PDF + open WhatsApp chat
       if (built) {
         built.doc.save(built.fileName);
-        setShareToast('PDF con fondo de agua descargado. Adjuntalo en el chat de WhatsApp.');
+        setShareToast(`PDF (${docType}) descargado. Adjuntalo en el chat de WhatsApp.`);
         setTimeout(() => setShareToast(null), 6000);
       }
 
@@ -544,14 +557,36 @@ export default function PresupuestoDetailPage({
             <span>Modificar</span>
           </Link>
 
+          {/* Document Type Selector: Presupuesto | Factura | Recibo */}
+          <div className="inline-flex rounded-xl bg-neutral-200/80 p-1 border border-neutral-300">
+            {(['PRESUPUESTO', 'FACTURA', 'RECIBO'] as const).map((t) => (
+              <button
+                key={t}
+                type="button"
+                onClick={() => setDocType(t)}
+                className={`px-3 py-1.5 rounded-lg text-[11px] font-bold transition-colors ${
+                  docType === t
+                    ? 'bg-[#0f1014] text-[#eab308] shadow-xs'
+                    : 'text-neutral-700 hover:text-neutral-950'
+                }`}
+              >
+                {t === 'PRESUPUESTO' ? 'Presupuesto' : t === 'FACTURA' ? 'Factura' : 'Recibo'}
+              </button>
+            ))}
+          </div>
+
           {/* PDF Button */}
           <button
-            onClick={handleGeneratePDF}
+            onClick={() => handleGeneratePDF(docType)}
             disabled={exportingPDF}
             className="px-4 py-2 bg-[#eab308] hover:bg-[#ca8a04] text-neutral-950 font-bold rounded-xl text-xs flex items-center space-x-1.5 shadow-sm transition-transform active:scale-95"
           >
             <Download className="w-4 h-4 stroke-[2.5]" />
-            <span>{exportingPDF ? 'Generando...' : 'Descargar PDF'}</span>
+            <span>
+              {exportingPDF
+                ? 'Generando...'
+                : `Descargar ${docType === 'FACTURA' ? 'Factura' : docType === 'RECIBO' ? 'Recibo' : 'Presupuesto'}`}
+            </span>
           </button>
 
           {/* Print Button */}
@@ -564,12 +599,12 @@ export default function PresupuestoDetailPage({
             <span className="hidden sm:inline">Imprimir</span>
           </button>
 
-          {/* WhatsApp / Share Button (Always available, sends/downloads watermarked PDF) */}
+          {/* WhatsApp / Share Button */}
           <button
             onClick={handleWhatsAppShare}
             disabled={exportingPDF}
             className="px-3.5 py-2 bg-emerald-600 hover:bg-emerald-700 text-white font-bold rounded-xl text-xs flex items-center space-x-1.5 shadow-sm transition-colors"
-            title="Compartir PDF con fondo de agua por WhatsApp"
+            title="Compartir PDF por WhatsApp"
           >
             <MessageCircle className="w-4 h-4" />
             <span className="hidden sm:inline">WhatsApp</span>
@@ -647,22 +682,9 @@ export default function PresupuestoDetailPage({
         </div>
       )}
 
-      {/* Main Budget Card (with official logo watermark on screen & print) */}
-      <div className="bg-white rounded-2xl border border-neutral-200/90 shadow-sm p-6 sm:p-8 space-y-6 relative overflow-hidden">
-        {/* Centered Logo Watermark ("Fondo de agua") */}
-        <div
-          aria-hidden="true"
-          className="pointer-events-none select-none absolute inset-0 flex items-center justify-center z-0"
-        >
-          <img
-            src={watermarkUrl}
-            alt=""
-            className="w-80 sm:w-[420px] h-auto opacity-[0.10] print:opacity-[0.14] object-contain"
-          />
-        </div>
-
-        {/* Content layer above watermark */}
-        <div className="relative z-10 space-y-6">
+      {/* Main Budget Card (clean, without watermark) */}
+      <div className="bg-white rounded-2xl border border-neutral-200/90 shadow-sm p-6 sm:p-8 space-y-6">
+        <div className="space-y-6">
           {/* Print Header with Official Logo */}
           <div className="hidden print:flex items-center justify-between bg-[#0f1014] text-white p-4 rounded-xl border-b-4 border-[#eab308]">
             <div className="flex items-center space-x-3">
@@ -674,44 +696,41 @@ export default function PresupuestoDetailPage({
               <div>
                 <div className="font-black text-lg">{companySettings?.companyName || 'ELECTRO GROUP'}</div>
                 <div className="text-[11px] text-neutral-300">
-                  {companySettings?.ownerName || 'Pedro Espinosa Molina'} · Tel: {companySettings?.phone || '3512477860'}
+                  {companySettings?.ownerName || 'Pedro Espinosa Molina'} · CUIT: {companySettings?.cuitDni || '20-30405060-7'} · Tel: {companySettings?.phone || '3512477860'}
                 </div>
               </div>
             </div>
             <div className="text-right">
-              <div className="font-black text-[#eab308]">PRESUPUESTO #{presupuesto.number || 1001}</div>
+              <div className="font-black text-[#eab308]">{docType} #{presupuesto.number || 1001}</div>
               <div className="text-xs text-neutral-300">{formatDate(presupuesto.date || presupuesto.createdAt)}</div>
             </div>
           </div>
 
-        {/* Header Summary */}
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-4 p-4 bg-neutral-50 rounded-xl border border-neutral-200 text-xs text-neutral-700">
-          <div>
-            <span className="text-neutral-400 font-semibold block uppercase text-[10px]">Cliente</span>
-            <div className="font-bold text-sm text-neutral-900 mt-0.5">
-              {presupuesto.client?.name || presupuesto.clientName || 'Particular'}
+          {/* DATOS DEL CLIENTE: Big Work Title + Vertical Client Details */}
+          <div className="p-5 bg-neutral-50 rounded-xl border border-neutral-200 space-y-3">
+            <h2 className="text-xl font-black text-neutral-900 tracking-tight">
+              {presupuesto.title}
+            </h2>
+            <div className="space-y-1 text-xs text-neutral-700">
+              <div>
+                <span className="font-bold text-neutral-900">Apellido y Nombre:</span>{' '}
+                {presupuesto.client?.name || presupuesto.clientName || '—'}
+              </div>
+              <div>
+                <span className="font-bold text-neutral-900">Dirección de la Obra:</span>{' '}
+                {[presupuesto.client?.address, presupuesto.client?.city].filter(Boolean).join(', ') ||
+                  (presupuesto.obra && presupuesto.obra !== 'Sin obra' ? presupuesto.obra : '—')}
+              </div>
+              <div>
+                <span className="font-bold text-neutral-900">Cel:</span>{' '}
+                {presupuesto.client?.phone || '—'}
+              </div>
+              <div>
+                <span className="font-bold text-neutral-900">Email:</span>{' '}
+                {presupuesto.client?.email || '—'}
+              </div>
             </div>
-            {presupuesto.client?.phone && (
-              <div className="text-neutral-500 mt-0.5">Tel: {presupuesto.client.phone}</div>
-            )}
           </div>
-
-          <div>
-            <span className="text-neutral-400 font-semibold block uppercase text-[10px]">Obra / Proyecto</span>
-            <div className="font-bold text-sm text-neutral-900 mt-0.5">
-              {presupuesto.obra || 'Sin obra'}
-            </div>
-            <div className="text-neutral-500 mt-0.5">Validez: {presupuesto.validityDays} días</div>
-          </div>
-
-          <div>
-            <span className="text-neutral-400 font-semibold block uppercase text-[10px]">Cotización Dólar Fijada</span>
-            <div className="font-bold text-sm text-amber-700 mt-0.5">
-              1 USD = ${presupuesto.dollarRate} ARS
-            </div>
-            <div className="text-neutral-500 mt-0.5">Equiv. Total: USD ${(presupuesto.total / presupuesto.dollarRate).toFixed(2)}</div>
-          </div>
-        </div>
 
         {/* Section 1: Materials */}
         <div className="space-y-3">
@@ -722,12 +741,12 @@ export default function PresupuestoDetailPage({
 
           <div className="overflow-x-auto border border-neutral-200 rounded-xl">
             <table className="w-full text-left text-xs text-neutral-800">
-              <thead className="bg-neutral-50 text-neutral-500 font-bold uppercase border-b border-neutral-200">
+              <thead className="bg-[#0f1014] text-white font-bold text-xs">
                 <tr>
-                  <th className="py-2.5 px-3">Material / Detalle</th>
+                  <th className="py-2.5 px-3">Materiales</th>
                   <th className="py-2.5 px-3">Cant.</th>
-                  <th className="py-2.5 px-3 text-right">Precio Unit. ARS</th>
-                  <th className="py-2.5 px-3 text-right font-black">Subtotal ARS</th>
+                  <th className="py-2.5 px-3 text-right">Precio Unit.</th>
+                  <th className="py-2.5 px-3 text-right font-black">Total</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-neutral-100">
@@ -741,38 +760,29 @@ export default function PresupuestoDetailPage({
                       {m.quantity} {m.unit}
                     </td>
                     <td className="py-2.5 px-3 text-right font-medium whitespace-nowrap">
-                      $ {m.unitPriceARS.toLocaleString('es-AR')}
+                      {formatPDFMoney(m.unitPriceARS)}
                     </td>
                     <td className="py-2.5 px-3 text-right font-bold text-neutral-900 whitespace-nowrap">
-                      $ {Math.round(m.subtotalARS).toLocaleString('es-AR')}
+                      {formatPDFMoney(m.subtotalARS)}
                     </td>
                   </tr>
                 ))}
               </tbody>
             </table>
           </div>
-
-          <div className="text-right text-xs font-bold text-neutral-700">
-            Subtotal Materiales: <span className="text-neutral-950 font-black text-sm">$ {Math.round(presupuesto.subtotalMaterials).toLocaleString('es-AR')}</span>
-          </div>
         </div>
 
         {/* Section 2: Labor */}
         {presupuesto.labors && presupuesto.labors.length > 0 && (
           <div className="space-y-3 pt-3 border-t border-neutral-100">
-            <h3 className="font-bold text-sm text-neutral-900 uppercase tracking-wider flex items-center space-x-2">
-              <Wrench className="w-4 h-4 text-amber-600" />
-              <span>Mano de Obra y Ejecución</span>
-            </h3>
-
             <div className="overflow-x-auto border border-neutral-200 rounded-xl">
               <table className="w-full text-left text-xs text-neutral-800">
-                <thead className="bg-neutral-50 text-neutral-500 font-bold uppercase border-b border-neutral-200">
+                <thead className="bg-[#0f1014] text-white font-bold text-xs">
                   <tr>
-                    <th className="py-2.5 px-3">Tarea / Mano de Obra</th>
+                    <th className="py-2.5 px-3">Mano de Obra</th>
                     <th className="py-2.5 px-3">Cant.</th>
-                    <th className="py-2.5 px-3 text-right">Precio Unit. ARS</th>
-                    <th className="py-2.5 px-3 text-right font-black">Subtotal ARS</th>
+                    <th className="py-2.5 px-3 text-right">Precio Unit.</th>
+                    <th className="py-2.5 px-3 text-right font-black">Total</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-neutral-100">
@@ -785,41 +795,67 @@ export default function PresupuestoDetailPage({
                         {l.quantity} {l.unit}
                       </td>
                       <td className="py-2.5 px-3 text-right font-medium whitespace-nowrap">
-                        $ {l.unitPrice.toLocaleString('es-AR')}
+                        {formatPDFMoney(l.unitPrice)}
                       </td>
                       <td className="py-2.5 px-3 text-right font-bold text-neutral-900 whitespace-nowrap">
-                        $ {Math.round(l.subtotal).toLocaleString('es-AR')}
+                        {formatPDFMoney(l.subtotal)}
                       </td>
                     </tr>
                   ))}
                 </tbody>
               </table>
             </div>
-
-            <div className="text-right text-xs font-bold text-neutral-700">
-              Subtotal Mano de Obra: <span className="text-neutral-950 font-black text-sm">$ {Math.round(presupuesto.subtotalLabor).toLocaleString('es-AR')}</span>
-            </div>
           </div>
         )}
 
-        {/* Section 3: Summary Totals */}
-        <div className="bg-amber-50/60 rounded-xl p-5 border border-amber-200/80 flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
+        {/* Section 3: Summary Totals (No Subtotals, No USD, clean $ display) */}
+        <div className="flex flex-col sm:flex-row justify-between items-start sm:items-end gap-4 pt-2">
           <div className="text-xs text-neutral-600 space-y-1">
-            <div className="font-bold text-neutral-900">Términos y Condiciones:</div>
-            <p className="max-w-md text-neutral-500">
-              {presupuesto.terms || 'Presupuesto válido por 15 días corridos.'}
-            </p>
+            {docType === 'PRESUPUESTO' && (
+              <>
+                <div className="font-bold text-neutral-900">Condiciones:</div>
+                <p className="max-w-md text-neutral-500">
+                  {presupuesto.terms || 'Presupuesto válido por 15 días corridos.'}
+                </p>
+              </>
+            )}
           </div>
 
-          <div className="text-right self-end sm:self-auto space-y-1">
-            <span className="text-xs uppercase font-extrabold text-neutral-500">
-              TOTAL PRESUPUESTADO
-            </span>
-            <div className="text-3xl font-black text-neutral-950">
-              $ {Math.round(presupuesto.total).toLocaleString('es-AR')}
-            </div>
-            <div className="text-xs text-amber-800 font-semibold">
-              Equivalente: USD ${(presupuesto.total / presupuesto.dollarRate).toFixed(2)}
+          <div className="bg-[#f3f5f7] rounded-xl p-5 min-w-[260px] self-end sm:self-auto space-y-2">
+            {presupuesto.discountPercent > 0 && (
+              <div className="flex justify-between text-xs text-neutral-700">
+                <span>Descuento ({presupuesto.discountPercent}%)</span>
+                <span>
+                  {formatPDFMoney(
+                    -((presupuesto.subtotalMaterials + presupuesto.subtotalLabor) *
+                      (presupuesto.discountPercent / 100)),
+                    true
+                  )}
+                </span>
+              </div>
+            )}
+            {presupuesto.taxPercent > 0 && (
+              <div className="flex justify-between text-xs text-neutral-700">
+                <span>IVA ({presupuesto.taxPercent}%)</span>
+                <span>
+                  {formatPDFMoney(
+                    (presupuesto.subtotalMaterials +
+                      presupuesto.subtotalLabor -
+                      (presupuesto.subtotalMaterials + presupuesto.subtotalLabor) *
+                        (presupuesto.discountPercent / 100)) *
+                      (presupuesto.taxPercent / 100),
+                    true
+                  )}
+                </span>
+              </div>
+            )}
+            <div className="flex items-baseline justify-between gap-6 pt-1">
+              <span className="text-sm font-black text-neutral-950">
+                {docType === 'RECIBO' ? 'TOTAL ABONADO' : 'TOTAL'}
+              </span>
+              <span className="text-2xl font-black text-neutral-950">
+                {formatPDFMoney(presupuesto.total, true)}
+              </span>
             </div>
           </div>
         </div>
