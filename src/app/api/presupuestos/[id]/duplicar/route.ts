@@ -33,6 +33,7 @@ export async function POST(
         terms: original.terms,
         subtotalMaterials: original.subtotalMaterials,
         subtotalLabor: original.subtotalLabor,
+        imprevistosPercent: original.imprevistosPercent,
         discountPercent: original.discountPercent,
         taxPercent: original.taxPercent,
         total: original.total,

@@ -1,6 +1,8 @@
 // Local browser storage helper for Presupuestos
 // Acts as automatic page storage / fallback when cloud DATABASE_URL is not configured.
 
+import { calculateBudgetBreakdown } from './utils';
+
 const STORAGE_KEY = 'electrogrup_presupuestos_v1';
 const COUNTER_KEY = 'electrogrup_presupuesto_counter_v1';
 
@@ -15,6 +17,7 @@ export interface LocalPresupuesto {
   dollarRate: number;
   subtotalMaterials: number;
   subtotalLabor: number;
+  imprevistosPercent: number;
   discountPercent: number;
   taxPercent: number;
   total: number;
@@ -93,19 +96,23 @@ export function computeBudgetTotals(payload: any) {
 
   const subtotalMaterials = materials.reduce((acc: number, m: any) => acc + (m.subtotalARS || 0), 0);
   const subtotalLabor = labors.reduce((acc: number, l: any) => acc + (l.subtotal || 0), 0);
-  const subtotalGeneral = subtotalMaterials + subtotalLabor;
+  const imprevistosPercent = parseFloat(payload.imprevistosPercent) || 0;
   const discountPercent = parseFloat(payload.discountPercent) || 0;
   const taxPercent = parseFloat(payload.taxPercent) || 0;
-  const discountAmount = subtotalGeneral * (discountPercent / 100);
-  const taxable = subtotalGeneral - discountAmount;
-  const taxAmount = taxable * (taxPercent / 100);
-  const total = taxable + taxAmount;
+  const { total } = calculateBudgetBreakdown(
+    subtotalMaterials,
+    subtotalLabor,
+    imprevistosPercent,
+    discountPercent,
+    taxPercent
+  );
 
   return {
     materials,
     labors,
     subtotalMaterials,
     subtotalLabor,
+    imprevistosPercent,
     discountPercent,
     taxPercent,
     total,
@@ -128,6 +135,7 @@ export function createLocalPresupuesto(payload: any): LocalPresupuesto {
     dollarRate: parseFloat(payload.dollarRate) || 1570,
     subtotalMaterials: calc.subtotalMaterials,
     subtotalLabor: calc.subtotalLabor,
+    imprevistosPercent: calc.imprevistosPercent,
     discountPercent: calc.discountPercent,
     taxPercent: calc.taxPercent,
     total: calc.total,
@@ -135,7 +143,7 @@ export function createLocalPresupuesto(payload: any): LocalPresupuesto {
     terms: payload.terms || null,
     clientId: payload.clientId || null,
     clientName: payload.clientName || null,
-    client: payload.clientName ? { name: payload.clientName } : null,
+    client: payload.client || (payload.clientName ? { name: payload.clientName } : null),
     materials: calc.materials,
     labors: calc.labors,
     createdAt: now,
@@ -171,9 +179,10 @@ export function updateLocalPresupuesto(id: string, payload: any): LocalPresupues
     ...(payload.validityDays !== undefined && { validityDays: parseInt(payload.validityDays, 10) || 15 }),
     ...(payload.dollarRate !== undefined && { dollarRate: parseFloat(payload.dollarRate) || 1570 }),
     ...(payload.clientId !== undefined && { clientId: payload.clientId }),
+    ...(payload.client !== undefined && { client: payload.client }),
     ...(payload.clientName !== undefined && {
       clientName: payload.clientName,
-      client: payload.clientName ? { name: payload.clientName } : existing.client,
+      client: payload.client || (payload.clientName ? { ...(existing.client || {}), name: payload.clientName } : existing.client),
     }),
     ...(payload.notes !== undefined && { notes: payload.notes }),
     ...(payload.terms !== undefined && { terms: payload.terms }),
@@ -182,6 +191,7 @@ export function updateLocalPresupuesto(id: string, payload: any): LocalPresupues
       labors: calc.labors,
       subtotalMaterials: calc.subtotalMaterials,
       subtotalLabor: calc.subtotalLabor,
+      imprevistosPercent: calc.imprevistosPercent,
       discountPercent: calc.discountPercent,
       taxPercent: calc.taxPercent,
       total: calc.total,

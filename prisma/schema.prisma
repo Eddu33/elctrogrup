@@ -48,10 +48,11 @@ model Presupuesto {
   date              DateTime                  @default(now())
   validityDays      Int                       @default(15)
   dollarRate        Float                     @default(1250) // Dólar fijado para este presupuesto
-  subtotalMaterials Float                     @default(0)
-  subtotalLabor     Float                     @default(0)
-  discountPercent   Float                     @default(0)
-  taxPercent        Float                     @default(0)
+  subtotalMaterials  Float                     @default(0)
+  subtotalLabor      Float                     @default(0)
+  imprevistosPercent Float                     @default(0)
+  discountPercent    Float                     @default(0)
+  taxPercent         Float                     @default(0)
   total             Float                     @default(0)
   notes             String?
   terms             String?

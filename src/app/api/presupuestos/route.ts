@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import prisma from '@/lib/prisma';
+import { calculateBudgetBreakdown } from '@/lib/utils';
 
 export async function GET(request: Request) {
   try {
@@ -58,8 +59,10 @@ export async function POST(request: Request) {
       terms,
       materials = [],
       labors = [],
+      imprevistosPercent = 0,
       discountPercent = 0,
       taxPercent = 0,
+      clientData,
     } = body;
 
     if (!title || !title.trim()) {
@@ -101,16 +104,52 @@ export async function POST(request: Request) {
       };
     });
 
-    const subtotalGeneral = subtotalMaterials + subtotalLabor;
-    const discountAmount = subtotalGeneral * ((parseFloat(discountPercent) || 0) / 100);
-    const taxableAmount = subtotalGeneral - discountAmount;
-    const taxAmount = taxableAmount * ((parseFloat(taxPercent) || 0) / 100);
-    const total = taxableAmount + taxAmount;
+    const impPct = parseFloat(imprevistosPercent) || 0;
+    const discPct = parseFloat(discountPercent) || 0;
+    const taxPct = parseFloat(taxPercent) || 0;
+    const { total } = calculateBudgetBreakdown(
+      subtotalMaterials,
+      subtotalLabor,
+      impPct,
+      discPct,
+      taxPct
+    );
 
-    // Get client name if clientId provided
-    let finalClientName = clientName;
-    if (clientId && !finalClientName) {
-      const client = await prisma.client.findUnique({ where: { id: clientId } });
+    // Automatically create or update Client in BD if clientData was entered
+    let finalClientId = clientId || null;
+    let finalClientName = clientName?.trim() || null;
+
+    if (clientData) {
+      const cName = clientData.name?.trim() || finalClientName || '';
+      const cAddress = clientData.address?.trim() || '';
+      const cPhone = clientData.phone?.trim() || '';
+      const cEmail = clientData.email?.trim() || '';
+
+      if (finalClientId) {
+        const updatedClient = await prisma.client.update({
+          where: { id: finalClientId },
+          data: {
+            ...(cName && { name: cName }),
+            address: cAddress || null,
+            phone: cPhone || null,
+            email: cEmail || null,
+          },
+        });
+        finalClientName = updatedClient.name;
+      } else if (cName || cAddress || cPhone || cEmail) {
+        const createdClient = await prisma.client.create({
+          data: {
+            name: cName || cAddress || 'Cliente',
+            address: cAddress || null,
+            phone: cPhone || null,
+            email: cEmail || null,
+          },
+        });
+        finalClientId = createdClient.id;
+        finalClientName = createdClient.name;
+      }
+    } else if (finalClientId && !finalClientName) {
+      const client = await prisma.client.findUnique({ where: { id: finalClientId } });
       if (client) finalClientName = client.name;
     }
 
@@ -121,15 +160,16 @@ export async function POST(request: Request) {
         status: status || 'Borrador',
         date: date ? new Date(date) : new Date(),
         validityDays: parseInt(validityDays) || 15,
-        dollarRate: parseFloat(dollarRate) || 1250,
-        clientId: clientId || null,
-        clientName: finalClientName || null,
+        dollarRate: parseFloat(dollarRate) || 1570,
+        clientId: finalClientId,
+        clientName: finalClientName,
         notes: notes || null,
         terms: terms || null,
         subtotalMaterials,
         subtotalLabor,
-        discountPercent: parseFloat(discountPercent) || 0,
-        taxPercent: parseFloat(taxPercent) || 0,
+        imprevistosPercent: impPct,
+        discountPercent: discPct,
+        taxPercent: taxPct,
         total,
         materials: {
           create: materialItems,

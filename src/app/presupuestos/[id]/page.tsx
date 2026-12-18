@@ -23,7 +23,7 @@ import {
   ShoppingCart,
   Edit2,
 } from 'lucide-react';
-import { formatARS, formatUSD, formatDate } from '@/lib/utils';
+import { formatARS, formatUSD, formatDate, calculateBudgetBreakdown } from '@/lib/utils';
 import {
   getLocalPresupuestoById,
   updateLocalPresupuesto,
@@ -206,11 +206,11 @@ export default function PresupuestoDetailPage({
     doc.text(`Titular: ${oName}  |  CUIT: ${cuit}`, textStartX, 22);
     doc.text(`Tel: ${tel}  |  Email: ${email}  |  ${address}`, textStartX, 28);
 
-    // Document Type, Number & Date in Header (Right side)
+    // Document Type & Date in Header (Right side, NO #number)
     doc.setFont('helvetica', 'bold');
     doc.setFontSize(14);
     doc.setTextColor(234, 179, 8);
-    doc.text(`${selectedType} #${presupuesto.number || '1001'}`, 196, 15, { align: 'right' });
+    doc.text(selectedType, 196, 15, { align: 'right' });
 
     doc.setFontSize(9);
     doc.setFont('helvetica', 'normal');
@@ -358,28 +358,41 @@ export default function PresupuestoDetailPage({
       curY = 20;
     }
 
-    // Totals Box (clean gray box on the right, NO "Sub total", NO USD)
-    const subGeneral = (presupuesto.subtotalMaterials || 0) + (presupuesto.subtotalLabor || 0);
+    // Totals Box (Subtotal, Imprevistos, Descuento, IVA, TOTAL ARS — NO USD)
+    const impPct = presupuesto.imprevistosPercent || 0;
     const discPct = presupuesto.discountPercent || 0;
     const taxPct = presupuesto.taxPercent || 0;
-    const discAmt = subGeneral * (discPct / 100);
-    const taxAmt = (subGeneral - discAmt) * (taxPct / 100);
+    const breakdown = calculateBudgetBreakdown(
+      presupuesto.subtotalMaterials || 0,
+      presupuesto.subtotalLabor || 0,
+      impPct,
+      discPct,
+      taxPct
+    );
 
-    const extraRows: { label: string; value: string }[] = [];
+    const summaryRows: { label: string; value: string }[] = [
+      { label: 'Subtotal', value: formatPDFMoney(breakdown.subtotal, true) },
+    ];
+    if (impPct > 0) {
+      summaryRows.push({
+        label: `Imprevistos (${impPct}%)`,
+        value: formatPDFMoney(breakdown.imprevistosAmount, true),
+      });
+    }
     if (discPct > 0) {
-      extraRows.push({
+      summaryRows.push({
         label: `Descuento (${discPct}%)`,
-        value: formatPDFMoney(-discAmt, true),
+        value: formatPDFMoney(-breakdown.discountAmount, true),
       });
     }
     if (taxPct > 0) {
-      extraRows.push({
+      summaryRows.push({
         label: `IVA (${taxPct}%)`,
-        value: formatPDFMoney(taxAmt, true),
+        value: formatPDFMoney(breakdown.taxAmount, true),
       });
     }
 
-    const boxHeight = 16 + extraRows.length * 7;
+    const boxHeight = 18 + summaryRows.length * 7;
     doc.setFillColor(243, 245, 247);
     doc.rect(104, curY, 92, boxHeight, 'F');
 
@@ -387,7 +400,7 @@ export default function PresupuestoDetailPage({
     doc.setFont('helvetica', 'normal');
     doc.setFontSize(9.5);
     doc.setTextColor(55, 65, 81);
-    for (const row of extraRows) {
+    for (const row of summaryRows) {
       doc.text(row.label, 110, boxY);
       doc.text(row.value, 190, boxY, { align: 'right' });
       boxY += 7;
@@ -396,11 +409,11 @@ export default function PresupuestoDetailPage({
     doc.setFont('helvetica', 'bold');
     doc.setFontSize(12);
     doc.setTextColor(15, 16, 20);
-    const totalLabel = selectedType === 'RECIBO' ? 'TOTAL ABONADO' : 'TOTAL';
-    doc.text(totalLabel, 110, boxY + 2);
-    doc.text(formatPDFMoney(presupuesto.total, true), 190, boxY + 2, { align: 'right' });
+    const totalLabel = selectedType === 'RECIBO' ? 'TOTAL ABONADO ARS' : 'TOTAL ARS';
+    doc.text(totalLabel, 110, boxY + 3);
+    doc.text(formatPDFMoney(presupuesto.total, true), 190, boxY + 3, { align: 'right' });
 
-    // Terms / Notes on Left side (only for Presupuesto / Factura)
+    // Terms / Notes on Left side (only for Presupuesto)
     if (selectedType === 'PRESUPUESTO' && presupuesto.terms) {
       doc.setFont('helvetica', 'bold');
       doc.setFontSize(8);
@@ -420,7 +433,7 @@ export default function PresupuestoDetailPage({
         : selectedType === 'RECIBO'
         ? 'Recibo'
         : 'Presupuesto';
-    const fileName = `${prefix}_${presupuesto.number || '1001'}_${presupuesto.title.replace(/\s+/g, '_')}.pdf`;
+    const fileName = `${prefix}_${presupuesto.title.replace(/\s+/g, '_')}.pdf`;
     return { doc, fileName };
   };
 
@@ -455,7 +468,7 @@ export default function PresupuestoDetailPage({
           const pdfFile = new File([pdfBlob], built.fileName, { type: 'application/pdf' });
           if (navigator.canShare && navigator.canShare({ files: [pdfFile] })) {
             await navigator.share({
-              title: `${docType} #${presupuesto.number || '1001'} - ${cName}`,
+              title: `${docType} - ${cName}`,
               text: summaryText,
               files: [pdfFile],
             });
@@ -513,7 +526,7 @@ export default function PresupuestoDetailPage({
           <div>
             <div className="flex items-center space-x-2">
               <span className="text-xs font-bold text-amber-700 bg-amber-100 px-2 py-0.5 rounded">
-                Presupuesto #{presupuesto.number || 1001}
+                {docType === 'FACTURA' ? 'Factura' : docType === 'RECIBO' ? 'Recibo' : 'Presupuesto'}
               </span>
               <span className="text-xs text-neutral-500">
                 {formatDate(presupuesto.date || presupuesto.createdAt)}
@@ -701,7 +714,7 @@ export default function PresupuestoDetailPage({
               </div>
             </div>
             <div className="text-right">
-              <div className="font-black text-[#eab308]">{docType} #{presupuesto.number || 1001}</div>
+              <div className="font-black text-[#eab308]">{docType}</div>
               <div className="text-xs text-neutral-300">{formatDate(presupuesto.date || presupuesto.createdAt)}</div>
             </div>
           </div>
@@ -821,43 +834,52 @@ export default function PresupuestoDetailPage({
             )}
           </div>
 
-          <div className="bg-[#f3f5f7] rounded-xl p-5 min-w-[260px] self-end sm:self-auto space-y-2">
-            {presupuesto.discountPercent > 0 && (
-              <div className="flex justify-between text-xs text-neutral-700">
-                <span>Descuento ({presupuesto.discountPercent}%)</span>
-                <span>
-                  {formatPDFMoney(
-                    -((presupuesto.subtotalMaterials + presupuesto.subtotalLabor) *
-                      (presupuesto.discountPercent / 100)),
-                    true
-                  )}
-                </span>
+          {(() => {
+            const impPct = presupuesto.imprevistosPercent || 0;
+            const discPct = presupuesto.discountPercent || 0;
+            const taxPct = presupuesto.taxPercent || 0;
+            const bd = calculateBudgetBreakdown(
+              presupuesto.subtotalMaterials || 0,
+              presupuesto.subtotalLabor || 0,
+              impPct,
+              discPct,
+              taxPct
+            );
+            return (
+              <div className="bg-[#f3f5f7] rounded-xl p-5 min-w-[270px] self-end sm:self-auto space-y-2">
+                <div className="flex justify-between text-xs text-neutral-700">
+                  <span>Subtotal</span>
+                  <span className="font-medium">{formatPDFMoney(bd.subtotal, true)}</span>
+                </div>
+                {impPct > 0 && (
+                  <div className="flex justify-between text-xs text-neutral-700">
+                    <span>Imprevistos ({impPct}%)</span>
+                    <span>{formatPDFMoney(bd.imprevistosAmount, true)}</span>
+                  </div>
+                )}
+                {discPct > 0 && (
+                  <div className="flex justify-between text-xs text-neutral-700">
+                    <span>Descuento ({discPct}%)</span>
+                    <span>{formatPDFMoney(-bd.discountAmount, true)}</span>
+                  </div>
+                )}
+                {taxPct > 0 && (
+                  <div className="flex justify-between text-xs text-neutral-700">
+                    <span>IVA ({taxPct}%)</span>
+                    <span>{formatPDFMoney(bd.taxAmount, true)}</span>
+                  </div>
+                )}
+                <div className="flex items-baseline justify-between gap-6 pt-2 border-t border-neutral-200/80">
+                  <span className="text-sm font-black text-neutral-950">
+                    {docType === 'RECIBO' ? 'TOTAL ABONADO ARS' : 'TOTAL ARS'}
+                  </span>
+                  <span className="text-2xl font-black text-neutral-950">
+                    {formatPDFMoney(presupuesto.total, true)}
+                  </span>
+                </div>
               </div>
-            )}
-            {presupuesto.taxPercent > 0 && (
-              <div className="flex justify-between text-xs text-neutral-700">
-                <span>IVA ({presupuesto.taxPercent}%)</span>
-                <span>
-                  {formatPDFMoney(
-                    (presupuesto.subtotalMaterials +
-                      presupuesto.subtotalLabor -
-                      (presupuesto.subtotalMaterials + presupuesto.subtotalLabor) *
-                        (presupuesto.discountPercent / 100)) *
-                      (presupuesto.taxPercent / 100),
-                    true
-                  )}
-                </span>
-              </div>
-            )}
-            <div className="flex items-baseline justify-between gap-6 pt-1">
-              <span className="text-sm font-black text-neutral-950">
-                {docType === 'RECIBO' ? 'TOTAL ABONADO' : 'TOTAL'}
-              </span>
-              <span className="text-2xl font-black text-neutral-950">
-                {formatPDFMoney(presupuesto.total, true)}
-              </span>
-            </div>
-          </div>
+            );
+          })()}
         </div>
         </div>
       </div>

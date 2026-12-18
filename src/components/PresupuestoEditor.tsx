@@ -17,6 +17,7 @@ import {
   createLocalPresupuesto,
   updateLocalPresupuesto,
 } from '@/lib/localStore';
+import { calculateBudgetBreakdown } from '@/lib/utils';
 
 interface PresupuestoEditorProps {
   mode: 'create' | 'edit';
@@ -49,6 +50,13 @@ export default function PresupuestoEditor({
   const [clientName, setClientName] = useState(
     initialData?.client?.name || initialData?.clientName || ''
   );
+  const [clientAddress, setClientAddress] = useState(
+    initialData?.client?.address ||
+      (initialData?.obra && initialData?.obra !== 'Sin obra' ? initialData.obra : '') ||
+      ''
+  );
+  const [clientPhone, setClientPhone] = useState(initialData?.client?.phone || '');
+  const [clientEmail, setClientEmail] = useState(initialData?.client?.email || '');
   const [date, setDate] = useState(
     initialData?.date
       ? new Date(initialData.date).toISOString().split('T')[0]
@@ -113,6 +121,9 @@ export default function PresupuestoEditor({
         ]
   );
 
+  const [imprevistosPercent, setImprevistosPercent] = useState<number>(
+    initialData?.imprevistosPercent || 0
+  );
   const [discountPercent, setDiscountPercent] = useState<number>(
     initialData?.discountPercent || 0
   );
@@ -154,7 +165,10 @@ export default function PresupuestoEditor({
           const matched = cData.find((c: any) => c.id === preselectedClientId);
           if (matched) {
             setSelectedClientId(matched.id);
-            setClientName(matched.name);
+            setClientName(matched.name || '');
+            setClientAddress(matched.address || '');
+            setClientPhone(matched.phone || '');
+            setClientEmail(matched.email || '');
           }
         }
       }
@@ -177,9 +191,15 @@ export default function PresupuestoEditor({
     setSelectedClientId(id);
     const client = clients.find((c) => c.id === id);
     if (client) {
-      setClientName(client.name);
+      setClientName(client.name || '');
+      setClientAddress(client.address || '');
+      setClientPhone(client.phone || '');
+      setClientEmail(client.email || '');
     } else if (!id) {
       setClientName('');
+      setClientAddress('');
+      setClientPhone('');
+      setClientEmail('');
     }
   };
 
@@ -328,12 +348,19 @@ export default function PresupuestoEditor({
   // Subtotals and totals
   const subtotalMaterials = budgetMaterials.reduce((acc, m) => acc + (m.subtotalARS || 0), 0);
   const subtotalLabor = budgetLabors.reduce((acc, l) => acc + (l.subtotal || 0), 0);
-  const subtotalGeneral = subtotalMaterials + subtotalLabor;
-  const discountAmount = subtotalGeneral * ((discountPercent || 0) / 100);
-  const taxableAmount = subtotalGeneral - discountAmount;
-  const taxAmount = taxableAmount * ((taxPercent || 0) / 100);
-  const totalGeneral = taxableAmount + taxAmount;
-  const totalUSD = totalGeneral / (dollarRate || 1);
+  const {
+    subtotal: subtotalGeneral,
+    imprevistosAmount,
+    discountAmount,
+    taxAmount,
+    total: totalGeneral,
+  } = calculateBudgetBreakdown(
+    subtotalMaterials,
+    subtotalLabor,
+    imprevistosPercent,
+    discountPercent,
+    taxPercent
+  );
 
   // Save budget (Server DB first, automatic page localStorage fallback if DB not available)
   const handleSaveBudget = async () => {
@@ -343,16 +370,20 @@ export default function PresupuestoEditor({
     }
 
     setSaving(true);
-    const matchedClient = selectedClientId
-      ? clients.find((c) => c.id === selectedClientId) || null
-      : null;
+    const clientObj = {
+      name: clientName.trim(),
+      address: clientAddress.trim(),
+      phone: clientPhone.trim(),
+      email: clientEmail.trim(),
+    };
     const payload = {
       title,
-      obra,
+      obra: obra === 'Sin obra' && clientAddress.trim() ? clientAddress.trim() : obra,
       status,
       clientId: selectedClientId || null,
-      clientName: clientName || null,
-      client: matchedClient,
+      clientName: clientName.trim() || null,
+      client: clientObj,
+      clientData: clientObj,
       date,
       validityDays,
       dollarRate,
@@ -360,6 +391,7 @@ export default function PresupuestoEditor({
       terms,
       materials: budgetMaterials.filter((m) => m.name.trim() !== ''),
       labors: budgetLabors.filter((l) => l.description.trim() !== ''),
+      imprevistosPercent,
       discountPercent,
       taxPercent,
     };
@@ -494,36 +526,25 @@ export default function PresupuestoEditor({
           </div>
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-4">
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
           <div>
             <label className="block text-xs font-semibold text-neutral-700 mb-1">
-              Cliente
+              Cliente (por Dirección en Agenda)
             </label>
             <select
               value={selectedClientId}
               onChange={(e) => handleClientChange(e.target.value)}
               className="w-full px-3 py-2 border border-neutral-300 rounded-xl text-xs font-semibold text-neutral-900 focus:ring-2 focus:ring-amber-500 focus:outline-none bg-white"
             >
-              <option value="">-- Seleccionar de Agenda --</option>
+              <option value="">-- Nuevo cliente / Seleccionar dirección --</option>
               {clients.map((c) => (
                 <option key={c.id} value={c.id}>
-                  {c.name} {c.company ? `(${c.company})` : ''}
+                  {c.address
+                    ? `${c.address}${c.city ? `, ${c.city}` : ''}`
+                    : `${c.name} (Sin dirección)`}
                 </option>
               ))}
             </select>
-          </div>
-
-          <div>
-            <label className="block text-xs font-semibold text-neutral-700 mb-1">
-              Nombre de Cliente (Libre)
-            </label>
-            <input
-              type="text"
-              value={clientName}
-              onChange={(e) => setClientName(e.target.value)}
-              placeholder="Nombre particular..."
-              className="w-full px-3 py-2 border border-neutral-300 rounded-xl text-xs font-medium focus:ring-2 focus:ring-amber-500 focus:outline-none"
-            />
           </div>
 
           <div>
@@ -552,6 +573,68 @@ export default function PresupuestoEditor({
               <option value="Aprobado">Aprobado (aceptado)</option>
               <option value="Rechazado">Rechazado (no aceptado)</option>
             </select>
+          </div>
+        </div>
+
+        {/* Editable Client Data saved automatically to BD */}
+        <div className="bg-neutral-50 rounded-xl p-4 border border-neutral-200 space-y-3">
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-bold text-neutral-800 uppercase tracking-wide">
+              Datos del Cliente (se guardan automáticamente en la Base de Datos)
+            </span>
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+            <div>
+              <label className="block text-[11px] font-semibold text-neutral-600 mb-1">
+                Apellido y Nombre
+              </label>
+              <input
+                type="text"
+                value={clientName}
+                onChange={(e) => setClientName(e.target.value)}
+                placeholder="Ej: Leonardo Fenoglio"
+                className="w-full px-3 py-2 border border-neutral-300 rounded-lg text-xs font-medium bg-white focus:ring-2 focus:ring-amber-500 focus:outline-none"
+              />
+            </div>
+
+            <div>
+              <label className="block text-[11px] font-semibold text-neutral-600 mb-1">
+                Dirección de la Obra
+              </label>
+              <input
+                type="text"
+                value={clientAddress}
+                onChange={(e) => setClientAddress(e.target.value)}
+                placeholder="Ej: Av. Rafael Núñez 4200"
+                className="w-full px-3 py-2 border border-neutral-300 rounded-lg text-xs font-medium bg-white focus:ring-2 focus:ring-amber-500 focus:outline-none"
+              />
+            </div>
+
+            <div>
+              <label className="block text-[11px] font-semibold text-neutral-600 mb-1">
+                Cel
+              </label>
+              <input
+                type="text"
+                value={clientPhone}
+                onChange={(e) => setClientPhone(e.target.value)}
+                placeholder="Ej: 3512477860"
+                className="w-full px-3 py-2 border border-neutral-300 rounded-lg text-xs font-medium bg-white focus:ring-2 focus:ring-amber-500 focus:outline-none"
+              />
+            </div>
+
+            <div>
+              <label className="block text-[11px] font-semibold text-neutral-600 mb-1">
+                Email
+              </label>
+              <input
+                type="email"
+                value={clientEmail}
+                onChange={(e) => setClientEmail(e.target.value)}
+                placeholder="cliente@email.com"
+                className="w-full px-3 py-2 border border-neutral-300 rounded-lg text-xs font-medium bg-white focus:ring-2 focus:ring-amber-500 focus:outline-none"
+              />
+            </div>
           </div>
         </div>
 
@@ -987,60 +1070,73 @@ export default function PresupuestoEditor({
               Resumen de Liquidación
             </h4>
 
-            <div className="flex justify-between text-xs text-neutral-600">
-              <span>Subtotal Materiales:</span>
-              <span className="font-bold text-neutral-900">
-                $ {Math.round(subtotalMaterials).toLocaleString('es-AR')}
+            <div className="flex justify-between text-sm text-neutral-800">
+              <span className="font-semibold">Subtotal</span>
+              <span className="font-bold text-neutral-950">
+                ${subtotalGeneral.toLocaleString('es-AR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
               </span>
             </div>
 
-            <div className="flex justify-between text-xs text-neutral-600">
-              <span>Subtotal Mano de Obra:</span>
-              <span className="font-bold text-neutral-900">
-                $ {Math.round(subtotalLabor).toLocaleString('es-AR')}
-              </span>
-            </div>
-
-            <div className="grid grid-cols-2 gap-2 pt-1">
-              <div>
-                <label className="block text-[11px] font-semibold text-neutral-600">
-                  Descuento (%)
-                </label>
+            <div className="flex items-center justify-between gap-3 text-xs text-neutral-700">
+              <div className="flex items-center space-x-2">
+                <span className="font-medium w-24">Imprevistos (%)</span>
                 <input
                   type="number"
                   min="0"
                   max="100"
+                  step="0.5"
+                  value={imprevistosPercent}
+                  onChange={(e) => setImprevistosPercent(parseFloat(e.target.value) || 0)}
+                  className="w-16 px-2 py-1 border border-neutral-300 rounded text-xs font-bold bg-white text-right"
+                />
+              </div>
+              <span className="font-semibold text-neutral-900">
+                ${imprevistosAmount.toLocaleString('es-AR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+              </span>
+            </div>
+
+            <div className="flex items-center justify-between gap-3 text-xs text-neutral-700">
+              <div className="flex items-center space-x-2">
+                <span className="font-medium w-24">Descuento (%)</span>
+                <input
+                  type="number"
+                  min="0"
+                  max="100"
+                  step="0.5"
                   value={discountPercent}
                   onChange={(e) => setDiscountPercent(parseFloat(e.target.value) || 0)}
-                  className="w-full px-2 py-1 border border-neutral-300 rounded text-xs font-bold bg-white"
+                  className="w-16 px-2 py-1 border border-neutral-300 rounded text-xs font-bold bg-white text-right"
                 />
               </div>
-              <div>
-                <label className="block text-[11px] font-semibold text-neutral-600">
-                  IVA (%)
-                </label>
+              <span className="font-semibold text-neutral-900">
+                ${(-discountAmount).toLocaleString('es-AR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+              </span>
+            </div>
+
+            <div className="flex items-center justify-between gap-3 text-xs text-neutral-700">
+              <div className="flex items-center space-x-2">
+                <span className="font-medium w-24">IVA (%)</span>
                 <input
                   type="number"
                   min="0"
                   max="100"
+                  step="0.5"
                   value={taxPercent}
                   onChange={(e) => setTaxPercent(parseFloat(e.target.value) || 0)}
-                  className="w-full px-2 py-1 border border-neutral-300 rounded text-xs font-bold bg-white"
+                  className="w-16 px-2 py-1 border border-neutral-300 rounded text-xs font-bold bg-white text-right"
                 />
               </div>
+              <span className="font-semibold text-neutral-900">
+                ${taxAmount.toLocaleString('es-AR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+              </span>
             </div>
 
             <div className="pt-3 border-t border-neutral-200 flex items-baseline justify-between">
-              <div>
-                <div className="text-xs uppercase font-extrabold text-neutral-500">
-                  TOTAL GENERAL
-                </div>
-                <div className="text-[11px] text-neutral-400">
-                  Equiv. USD ${totalUSD.toFixed(2)}
-                </div>
+              <div className="text-sm uppercase font-black text-neutral-950">
+                TOTAL ARS
               </div>
               <div className="text-2xl font-black text-neutral-950">
-                $ {Math.round(totalGeneral).toLocaleString('es-AR')}
+                ${totalGeneral.toLocaleString('es-AR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
               </div>
             </div>
           </div>

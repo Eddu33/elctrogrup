@@ -30,3 +30,26 @@ export function formatDate(dateString: string | Date): string {
   const year = d.getFullYear();
   return `${day} de ${month} de ${year}`;
 }
+
+export function calculateBudgetBreakdown(
+  subtotalMaterials: number,
+  subtotalLabor: number,
+  imprevistosPercent = 0,
+  discountPercent = 0,
+  taxPercent = 0
+) {
+  const subtotal = (subtotalMaterials || 0) + (subtotalLabor || 0);
+  const imprevistosAmount = subtotal * ((imprevistosPercent || 0) / 100);
+  const afterImprevistos = subtotal + imprevistosAmount;
+  const discountAmount = afterImprevistos * ((discountPercent || 0) / 100);
+  const afterDiscount = afterImprevistos - discountAmount;
+  const taxAmount = afterDiscount * ((taxPercent || 0) / 100);
+  const total = afterDiscount + taxAmount;
+  return {
+    subtotal,
+    imprevistosAmount,
+    discountAmount,
+    taxAmount,
+    total,
+  };
+}

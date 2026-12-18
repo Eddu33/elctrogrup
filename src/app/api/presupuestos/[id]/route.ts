@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import prisma from '@/lib/prisma';
+import { calculateBudgetBreakdown } from '@/lib/utils';
 
 export async function GET(
   request: Request,
@@ -45,20 +46,56 @@ export async function PUT(
       terms,
       materials,
       labors,
+      imprevistosPercent,
       discountPercent,
       taxPercent,
+      clientData,
     } = body;
+
+    let finalClientId = clientId;
+    let finalClientName = clientName;
+
+    if (clientData) {
+      const cName = clientData.name?.trim() || finalClientName || '';
+      const cAddress = clientData.address?.trim() || '';
+      const cPhone = clientData.phone?.trim() || '';
+      const cEmail = clientData.email?.trim() || '';
+
+      if (finalClientId) {
+        const updatedClient = await prisma.client.update({
+          where: { id: finalClientId },
+          data: {
+            ...(cName && { name: cName }),
+            address: cAddress || null,
+            phone: cPhone || null,
+            email: cEmail || null,
+          },
+        });
+        finalClientName = updatedClient.name;
+      } else if (cName || cAddress || cPhone || cEmail) {
+        const createdClient = await prisma.client.create({
+          data: {
+            name: cName || cAddress || 'Cliente',
+            address: cAddress || null,
+            phone: cPhone || null,
+            email: cEmail || null,
+          },
+        });
+        finalClientId = createdClient.id;
+        finalClientName = createdClient.name;
+      }
+    }
 
     // Recalculate if materials or labors are provided
     let updateData: any = {
       ...(title !== undefined && { title: title.trim() }),
       ...(obra !== undefined && { obra }),
       ...(status !== undefined && { status }),
-      ...(clientId !== undefined && { clientId }),
-      ...(clientName !== undefined && { clientName }),
+      ...(finalClientId !== undefined && { clientId: finalClientId }),
+      ...(finalClientName !== undefined && { clientName: finalClientName }),
       ...(date !== undefined && { date: new Date(date) }),
       ...(validityDays !== undefined && { validityDays: parseInt(validityDays) || 15 }),
-      ...(dollarRate !== undefined && { dollarRate: parseFloat(dollarRate) || 1250 }),
+      ...(dollarRate !== undefined && { dollarRate: parseFloat(dollarRate) || 1570 }),
       ...(notes !== undefined && { notes }),
       ...(terms !== undefined && { terms }),
     };
@@ -132,15 +169,13 @@ export async function PUT(
 
       const subMaterials = updateData.subtotalMaterials !== undefined ? updateData.subtotalMaterials : (current?.subtotalMaterials || 0);
       const subLabor = updateData.subtotalLabor !== undefined ? updateData.subtotalLabor : (current?.subtotalLabor || 0);
+      const imp = imprevistosPercent !== undefined ? parseFloat(imprevistosPercent) : (current?.imprevistosPercent || 0);
       const disc = discountPercent !== undefined ? parseFloat(discountPercent) : (current?.discountPercent || 0);
       const tax = taxPercent !== undefined ? parseFloat(taxPercent) : (current?.taxPercent || 0);
 
-      const subGen = subMaterials + subLabor;
-      const discAmt = subGen * (disc / 100);
-      const taxable = subGen - discAmt;
-      const taxAmt = taxable * (tax / 100);
-      const total = taxable + taxAmt;
+      const { total } = calculateBudgetBreakdown(subMaterials, subLabor, imp, disc, tax);
 
+      updateData.imprevistosPercent = imp;
       updateData.discountPercent = disc;
       updateData.taxPercent = tax;
       updateData.total = total;
