@@ -140,32 +140,32 @@ export default function Navbar() {
   return (
     <>
       <header className="bg-[#0f1014] text-white border-b border-neutral-800 sticky top-0 z-50 shadow-md print:hidden">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between">
-          {/* Left: Hamburger Menu + Logo + Company Name */}
-          <div className="flex items-center space-x-3 relative" ref={menuRef}>
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-20 sm:h-24 flex items-center justify-between gap-3">
+          {/* Left: Hamburger Menu + Large Logo + Company Name */}
+          <div className="flex items-center space-x-3 sm:space-x-4 relative min-w-0" ref={menuRef}>
             <button
               type="button"
               onClick={() => setMenuOpen((prev) => !prev)}
               aria-label="Abrir menú de opciones"
-              className="p-2 rounded-lg bg-neutral-900 hover:bg-neutral-800 border border-neutral-800 text-neutral-200 hover:text-[#eab308] transition-colors focus:outline-none"
+              className="p-2.5 sm:p-3 rounded-xl bg-neutral-900 hover:bg-neutral-800 border border-neutral-800 text-neutral-200 hover:text-[#eab308] transition-colors focus:outline-none shrink-0"
             >
-              {menuOpen ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
+              {menuOpen ? <X className="w-6 h-6" /> : <Menu className="w-6 h-6" />}
             </button>
 
-            <Link href="/" className="flex items-center space-x-3 group">
+            <Link href="/" className="flex items-center space-x-3 sm:space-x-4 group min-w-0">
               <img
-                src={logoUrl || '/electro-group-logo.png'}
+                src={logoUrl || '/electro-group-logo-header.png'}
                 alt={companyName}
-                className="h-10 w-auto rounded-lg object-contain border border-neutral-800 bg-[#111317] group-hover:scale-105 transition-transform"
+                className="h-14 sm:h-[76px] md:h-20 w-auto object-contain shrink-0 group-hover:scale-[1.03] transition-transform"
               />
-              <span className="text-base sm:text-lg font-extrabold tracking-tight text-white group-hover:text-[#eab308] transition-colors">
+              <span className="text-base sm:text-xl md:text-2xl font-black tracking-tight text-white group-hover:text-[#eab308] transition-colors truncate">
                 {companyName}
               </span>
             </Link>
 
             {/* Hamburger Dropdown Menu */}
             {menuOpen && (
-              <div className="absolute left-0 top-14 w-64 bg-[#14161c] border border-neutral-800 rounded-2xl shadow-2xl py-2 z-50 animate-in fade-in slide-in-from-top-2 duration-150">
+              <div className="absolute left-0 top-16 sm:top-20 w-64 bg-[#14161c] border border-neutral-800 rounded-2xl shadow-2xl py-2 z-50 animate-in fade-in slide-in-from-top-2 duration-150">
                 <div className="px-4 py-2 border-b border-neutral-800/80 text-[10px] font-bold uppercase tracking-wider text-neutral-400">
                   Menú de Opciones
                 </div>
