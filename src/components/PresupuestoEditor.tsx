@@ -42,7 +42,6 @@ export default function PresupuestoEditor({
 
   // Form State
   const [title, setTitle] = useState(initialData?.title || '');
-  const [obra, setObra] = useState(initialData?.obra || 'Sin obra');
   const [status, setStatus] = useState(initialData?.status || 'Borrador');
   const [selectedClientId, setSelectedClientId] = useState(
     initialData?.clientId || preselectedClientId || ''
@@ -288,7 +287,11 @@ export default function PresupuestoEditor({
   const handleLaborChange = (index: number, field: string, val: any) => {
     const updated = [...budgetLabors];
     updated[index][field] = val;
-    if (field === 'quantity' || field === 'unitPrice') {
+    if (field === 'unitPrice') {
+      const p = parseFloat(val) || 0;
+      updated[index].quantity = 1;
+      updated[index].subtotal = p;
+    } else if (field === 'quantity') {
       const q = parseFloat(updated[index].quantity) || 0;
       const p = parseFloat(updated[index].unitPrice) || 0;
       updated[index].subtotal = q * p;
@@ -326,7 +329,6 @@ export default function PresupuestoEditor({
   const handleSelectServiceFromTariff = (srv: any, index: number, useAlt = false) => {
     const updated = [...budgetLabors];
     const unitPrice = getRealServicePrice(srv, useAlt);
-    const qty = parseFloat(updated[index].quantity) || 1;
     const suffix =
       useAlt && srv.priceAltLabel
         ? ` (${srv.priceAltLabel})`
@@ -337,9 +339,10 @@ export default function PresupuestoEditor({
     updated[index] = {
       ...updated[index],
       description: `${srv.name}${suffix}`,
+      quantity: 1,
       unit: srv.unit || 'servicio',
       unitPrice,
-      subtotal: qty * unitPrice,
+      subtotal: unitPrice,
     };
     setBudgetLabors(updated);
     setActiveServiceRowIndex(null);
@@ -378,7 +381,7 @@ export default function PresupuestoEditor({
     };
     const payload = {
       title,
-      obra: obra === 'Sin obra' && clientAddress.trim() ? clientAddress.trim() : obra,
+      obra: clientAddress.trim() || initialData?.obra || 'Sin obra',
       status,
       clientId: selectedClientId || null,
       clientName: clientName.trim() || null,
@@ -497,33 +500,18 @@ export default function PresupuestoEditor({
           <span>Información General del Trabajo</span>
         </h3>
 
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-          <div className="md:col-span-2">
-            <label className="block text-xs font-semibold text-neutral-700 mb-1">
-              Título del Presupuesto / Trabajo *
-            </label>
-            <input
-              type="text"
-              required
-              value={title}
-              onChange={(e) => setTitle(e.target.value)}
-              placeholder="Ej: chequeo de seguridad eléctrica"
-              className="w-full px-3.5 py-2.5 border border-neutral-300 rounded-xl text-sm font-bold text-neutral-900 focus:ring-2 focus:ring-amber-500 focus:outline-none"
-            />
-          </div>
-
-          <div>
-            <label className="block text-xs font-semibold text-neutral-700 mb-1">
-              Obra / Proyecto
-            </label>
-            <input
-              type="text"
-              value={obra}
-              onChange={(e) => setObra(e.target.value)}
-              placeholder="Sin obra"
-              className="w-full px-3.5 py-2.5 border border-neutral-300 rounded-xl text-sm font-medium focus:ring-2 focus:ring-amber-500 focus:outline-none"
-            />
-          </div>
+        <div>
+          <label className="block text-xs font-semibold text-neutral-700 mb-1">
+            Título del Presupuesto / Trabajo *
+          </label>
+          <input
+            type="text"
+            required
+            value={title}
+            onChange={(e) => setTitle(e.target.value)}
+            placeholder="Ej: chequeo de seguridad eléctrica"
+            className="w-full px-3.5 py-2.5 border border-neutral-300 rounded-xl text-sm font-bold text-neutral-900 focus:ring-2 focus:ring-amber-500 focus:outline-none"
+          />
         </div>
 
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
@@ -677,7 +665,157 @@ export default function PresupuestoEditor({
         </div>
       </div>
 
-      {/* Card 2: Materials per Job */}
+      {/* Card 2: Labor / Tasks */}
+      <div className="bg-white rounded-2xl border border-neutral-200/90 shadow-sm p-6 space-y-4">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b pb-3">
+          <div>
+            <h3 className="font-bold text-sm text-neutral-900 uppercase tracking-wider flex items-center space-x-2">
+              <Wrench className="w-4 h-4 text-amber-600" />
+              <span>Mano de Obra y Tareas a Realizar</span>
+            </h3>
+            <p className="text-xs text-neutral-500">
+              Detalle de trabajos o tareas eléctricas a realizar.
+            </p>
+          </div>
+
+          <button
+            type="button"
+            onClick={handleAddLaborRow}
+            className="px-3.5 py-1.5 bg-[#fef08a] hover:bg-[#fde047] text-neutral-900 font-bold rounded-lg text-xs flex items-center space-x-1 transition-colors self-start sm:self-auto"
+          >
+            <Plus className="w-3.5 h-3.5 stroke-[3]" />
+            <span>+ Agregar Tarea</span>
+          </button>
+        </div>
+
+        <div className="space-y-3">
+          {budgetLabors.map((labor, index) => (
+            <div
+              key={index}
+              className="bg-neutral-50/70 border border-neutral-200 rounded-xl p-3.5 grid grid-cols-1 md:grid-cols-12 gap-3 items-center"
+            >
+              <div className="md:col-span-8 relative">
+                <label className="block text-[11px] font-semibold text-neutral-600 mb-1">
+                  Descripción del Trabajo
+                </label>
+                <div className="flex space-x-1.5">
+                  <input
+                    type="text"
+                    value={labor.description}
+                    onChange={(e) => handleLaborChange(index, 'description', e.target.value)}
+                    placeholder="Seleccionar de Servicios 2026 o escribir..."
+                    className="w-full px-3 py-1.5 border border-neutral-300 rounded-lg text-xs font-semibold text-neutral-900 bg-white"
+                  />
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setActiveServiceRowIndex(
+                        activeServiceRowIndex === index ? null : index
+                      )
+                    }
+                    className="px-2.5 py-1.5 bg-amber-100 hover:bg-amber-200 text-amber-900 rounded-lg text-xs font-bold whitespace-nowrap"
+                    title="Elegir desde la planilla Servicios 2026"
+                  >
+                    Servicios ▾
+                  </button>
+                </div>
+
+                {activeServiceRowIndex === index && (
+                  <div className="absolute z-30 left-0 right-0 mt-1 bg-white border border-neutral-300 rounded-xl shadow-xl p-3 max-h-64 overflow-y-auto">
+                    <input
+                      type="text"
+                      value={serviceSearch}
+                      onChange={(e) => setServiceSearch(e.target.value)}
+                      placeholder="Buscar servicio (ej: boca, tablero, pilar, bandeja)..."
+                      className="w-full px-2.5 py-1.5 border border-neutral-300 rounded-lg text-xs mb-2"
+                      autoFocus
+                    />
+                    <div className="divide-y divide-neutral-100">
+                      {servicesCatalog
+                        .filter(
+                          (s) =>
+                            s.name.toLowerCase().includes(serviceSearch.toLowerCase()) ||
+                            s.category.toLowerCase().includes(serviceSearch.toLowerCase())
+                        )
+                        .map((s) => (
+                          <div
+                            key={s.id}
+                            className="py-1.5 px-2 hover:bg-amber-50 rounded text-xs flex items-center justify-between gap-2"
+                          >
+                            <button
+                              type="button"
+                              onClick={() => handleSelectServiceFromTariff(s, index, false)}
+                              className="text-left flex-1"
+                            >
+                              <div className="font-semibold text-neutral-900 leading-snug">
+                                {s.name}
+                              </div>
+                              <span className="text-[10px] text-neutral-500">
+                                {s.category} · {s.unit}
+                              </span>
+                            </button>
+                            <div className="flex items-center space-x-1 shrink-0">
+                              <button
+                                type="button"
+                                onClick={() => handleSelectServiceFromTariff(s, index, false)}
+                                className="px-2 py-1 bg-amber-100 hover:bg-amber-200 rounded font-bold text-amber-900 text-[11px]"
+                              >
+                                ${getRealServicePrice(s, false).toLocaleString('es-AR')}
+                              </button>
+                              {s.priceAltUSD !== null && (
+                                <button
+                                  type="button"
+                                  onClick={() => handleSelectServiceFromTariff(s, index, true)}
+                                  className="px-2 py-1 bg-orange-100 hover:bg-orange-200 rounded font-bold text-orange-900 text-[11px]"
+                                  title={s.priceAltLabel || 'Altura > 3m'}
+                                >
+                                  &gt;3m: ${getRealServicePrice(s, true).toLocaleString('es-AR')}
+                                </button>
+                              )}
+                            </div>
+                          </div>
+                        ))}
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              <div className="md:col-span-3">
+                <label className="block text-[11px] font-semibold text-neutral-600 mb-1">
+                  Precio Unit. ARS
+                </label>
+                <input
+                  type="number"
+                  step="100"
+                  value={labor.unitPrice}
+                  onChange={(e) => handleLaborChange(index, 'unitPrice', e.target.value)}
+                  className="w-full px-3 py-1.5 border border-neutral-300 rounded-lg text-xs font-bold text-neutral-900 bg-white"
+                />
+              </div>
+
+              <div className="md:col-span-1 text-center pt-5">
+                <button
+                  type="button"
+                  onClick={() => handleRemoveLaborRow(index)}
+                  className="p-1.5 text-neutral-400 hover:text-red-600 transition-colors"
+                  title="Quitar tarea"
+                >
+                  <Trash2 className="w-4 h-4" />
+                </button>
+              </div>
+            </div>
+          ))}
+        </div>
+
+        <div className="flex justify-end pt-2 text-sm font-bold text-neutral-800">
+          <span>Subtotal Mano de Obra:&nbsp;</span>
+          <span className="text-neutral-950 font-black">
+            $ {Math.round(subtotalLabor).toLocaleString('es-AR')}
+          </span>
+        </div>
+      </div>
+
+      {/* Card 3: Materials per Job */}
       <div className="bg-white rounded-2xl border border-neutral-200/90 shadow-sm p-6 space-y-4">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b pb-3">
           <div>
@@ -846,191 +984,6 @@ export default function PresupuestoEditor({
           <span>Subtotal Materiales:&nbsp;</span>
           <span className="text-neutral-950 font-black">
             $ {Math.round(subtotalMaterials).toLocaleString('es-AR')}
-          </span>
-        </div>
-      </div>
-
-      {/* Card 3: Labor / Tasks */}
-      <div className="bg-white rounded-2xl border border-neutral-200/90 shadow-sm p-6 space-y-4">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b pb-3">
-          <div>
-            <h3 className="font-bold text-sm text-neutral-900 uppercase tracking-wider flex items-center space-x-2">
-              <Wrench className="w-4 h-4 text-amber-600" />
-              <span>Mano de Obra y Tareas a Realizar</span>
-            </h3>
-            <p className="text-xs text-neutral-500">
-              Detalle de horas, bocas o precio global de instalación.
-            </p>
-          </div>
-
-          <button
-            type="button"
-            onClick={handleAddLaborRow}
-            className="px-3.5 py-1.5 bg-[#fef08a] hover:bg-[#fde047] text-neutral-900 font-bold rounded-lg text-xs flex items-center space-x-1 transition-colors self-start sm:self-auto"
-          >
-            <Plus className="w-3.5 h-3.5 stroke-[3]" />
-            <span>+ Agregar Tarea</span>
-          </button>
-        </div>
-
-        <div className="space-y-3">
-          {budgetLabors.map((labor, index) => (
-            <div
-              key={index}
-              className="bg-neutral-50/70 border border-neutral-200 rounded-xl p-3.5 grid grid-cols-1 md:grid-cols-12 gap-3 items-center"
-            >
-              <div className="md:col-span-5 relative">
-                <label className="block text-[11px] font-semibold text-neutral-600 mb-1">
-                  Descripción del Trabajo
-                </label>
-                <div className="flex space-x-1.5">
-                  <input
-                    type="text"
-                    value={labor.description}
-                    onChange={(e) => handleLaborChange(index, 'description', e.target.value)}
-                    placeholder="Seleccionar de Servicios 2026 o escribir..."
-                    className="w-full px-3 py-1.5 border border-neutral-300 rounded-lg text-xs font-semibold text-neutral-900 bg-white"
-                  />
-                  <button
-                    type="button"
-                    onClick={() =>
-                      setActiveServiceRowIndex(
-                        activeServiceRowIndex === index ? null : index
-                      )
-                    }
-                    className="px-2.5 py-1.5 bg-amber-100 hover:bg-amber-200 text-amber-900 rounded-lg text-xs font-bold whitespace-nowrap"
-                    title="Elegir desde la planilla Servicios 2026"
-                  >
-                    Servicios ▾
-                  </button>
-                </div>
-
-                {activeServiceRowIndex === index && (
-                  <div className="absolute z-30 left-0 right-0 mt-1 bg-white border border-neutral-300 rounded-xl shadow-xl p-3 max-h-64 overflow-y-auto">
-                    <input
-                      type="text"
-                      value={serviceSearch}
-                      onChange={(e) => setServiceSearch(e.target.value)}
-                      placeholder="Buscar servicio (ej: boca, tablero, pilar, bandeja)..."
-                      className="w-full px-2.5 py-1.5 border border-neutral-300 rounded-lg text-xs mb-2"
-                      autoFocus
-                    />
-                    <div className="divide-y divide-neutral-100">
-                      {servicesCatalog
-                        .filter(
-                          (s) =>
-                            s.name.toLowerCase().includes(serviceSearch.toLowerCase()) ||
-                            s.category.toLowerCase().includes(serviceSearch.toLowerCase())
-                        )
-                        .map((s) => (
-                          <div
-                            key={s.id}
-                            className="py-1.5 px-2 hover:bg-amber-50 rounded text-xs flex items-center justify-between gap-2"
-                          >
-                            <button
-                              type="button"
-                              onClick={() => handleSelectServiceFromTariff(s, index, false)}
-                              className="text-left flex-1"
-                            >
-                              <div className="font-semibold text-neutral-900 leading-snug">
-                                {s.name}
-                              </div>
-                              <span className="text-[10px] text-neutral-500">
-                                {s.category} · {s.unit}
-                              </span>
-                            </button>
-                            <div className="flex items-center space-x-1 shrink-0">
-                              <button
-                                type="button"
-                                onClick={() => handleSelectServiceFromTariff(s, index, false)}
-                                className="px-2 py-1 bg-amber-100 hover:bg-amber-200 rounded font-bold text-amber-900 text-[11px]"
-                              >
-                                ${getRealServicePrice(s, false).toLocaleString('es-AR')}
-                              </button>
-                              {s.priceAltUSD !== null && (
-                                <button
-                                  type="button"
-                                  onClick={() => handleSelectServiceFromTariff(s, index, true)}
-                                  className="px-2 py-1 bg-orange-100 hover:bg-orange-200 rounded font-bold text-orange-900 text-[11px]"
-                                  title={s.priceAltLabel || 'Altura > 3m'}
-                                >
-                                  &gt;3m: ${getRealServicePrice(s, true).toLocaleString('es-AR')}
-                                </button>
-                              )}
-                            </div>
-                          </div>
-                        ))}
-                    </div>
-                  </div>
-                )}
-              </div>
-
-              <div className="md:col-span-2">
-                <label className="block text-[11px] font-semibold text-neutral-600 mb-1">
-                  Unidad
-                </label>
-                <select
-                  value={labor.unit}
-                  onChange={(e) => handleLaborChange(index, 'unit', e.target.value)}
-                  className="w-full px-3 py-1.5 border border-neutral-300 rounded-lg text-xs font-semibold text-neutral-900 bg-white"
-                >
-                  <option value="global">Global</option>
-                  <option value="servicio">Servicio</option>
-                  <option value="boca">Boca</option>
-                  <option value="bocas">Bocas</option>
-                  <option value="metro">Metro</option>
-                  <option value="metros">Metros</option>
-                  <option value="cada 5m">Cada 5m</option>
-                  <option value="hora">Hora</option>
-                  <option value="horas">Horas</option>
-                  <option value="día">Día</option>
-                </select>
-              </div>
-
-              <div className="md:col-span-2">
-                <label className="block text-[11px] font-semibold text-neutral-600 mb-1">
-                  Cantidad
-                </label>
-                <input
-                  type="number"
-                  step="0.5"
-                  value={labor.quantity}
-                  onChange={(e) => handleLaborChange(index, 'quantity', e.target.value)}
-                  className="w-full px-3 py-1.5 border border-neutral-300 rounded-lg text-xs font-bold text-neutral-900 bg-white"
-                />
-              </div>
-
-              <div className="md:col-span-2">
-                <label className="block text-[11px] font-semibold text-neutral-600 mb-1">
-                  Precio Unit. ARS
-                </label>
-                <input
-                  type="number"
-                  step="100"
-                  value={labor.unitPrice}
-                  onChange={(e) => handleLaborChange(index, 'unitPrice', e.target.value)}
-                  className="w-full px-3 py-1.5 border border-neutral-300 rounded-lg text-xs font-bold text-neutral-900 bg-white"
-                />
-              </div>
-
-              <div className="md:col-span-1 text-center pt-5">
-                <button
-                  type="button"
-                  onClick={() => handleRemoveLaborRow(index)}
-                  className="p-1.5 text-neutral-400 hover:text-red-600 transition-colors"
-                  title="Quitar tarea"
-                >
-                  <Trash2 className="w-4 h-4" />
-                </button>
-              </div>
-            </div>
-          ))}
-        </div>
-
-        <div className="flex justify-end pt-2 text-sm font-bold text-neutral-800">
-          <span>Subtotal Mano de Obra:&nbsp;</span>
-          <span className="text-neutral-950 font-black">
-            $ {Math.round(subtotalLabor).toLocaleString('es-AR')}
           </span>
         </div>
       </div>
