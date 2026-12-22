@@ -12,6 +12,7 @@ import {
   TrendingUp,
   ArrowLeft,
   Check,
+  UserCheck,
 } from 'lucide-react';
 import {
   createLocalPresupuesto,
@@ -23,16 +24,23 @@ interface PresupuestoEditorProps {
   mode: 'create' | 'edit';
   initialData?: any;
   preselectedClientId?: string | null;
+  preselectedUserId?: string | null;
 }
 
 export default function PresupuestoEditor({
   mode,
   initialData,
   preselectedClientId,
+  preselectedUserId,
 }: PresupuestoEditorProps) {
   const router = useRouter();
 
   const [clients, setClients] = useState<any[]>([]);
+  const [usersList, setUsersList] = useState<any[]>([]);
+  const [currentUser, setCurrentUser] = useState<any>(null);
+  const [selectedUserId, setSelectedUserId] = useState<string>(
+    initialData?.userId || preselectedUserId || ''
+  );
   const [materialsCatalog, setMaterialsCatalog] = useState<any[]>([]);
   const [servicesCatalog, setServicesCatalog] = useState<any[]>([]);
   const [dollarRate, setDollarRate] = useState<number>(
@@ -143,12 +151,29 @@ export default function PresupuestoEditor({
 
   const fetchCatalogs = async () => {
     try {
-      const [resConfig, resClients, resMaterials, resServicios] = await Promise.all([
+      const [resMe, resConfig, resClients, resMaterials, resServicios] = await Promise.all([
+        fetch('/api/auth/me'),
         fetch('/api/configuracion'),
         fetch('/api/clientes'),
         fetch('/api/materiales'),
         fetch('/api/servicios'),
       ]);
+
+      if (resMe.ok) {
+        const meData = await resMe.json();
+        const me = meData.user || null;
+        setCurrentUser(me);
+        if (me) {
+          setSelectedUserId((prev) => prev || me.id);
+          if (me.role === 'SUPERADMIN') {
+            const uRes = await fetch('/api/usuarios');
+            if (uRes.ok) {
+              const uData = await uRes.json();
+              setUsersList(uData.users || []);
+            }
+          }
+        }
+      }
 
       if (resConfig.ok) {
         const config = await resConfig.json();
@@ -387,6 +412,7 @@ export default function PresupuestoEditor({
       clientName: clientName.trim() || null,
       client: clientObj,
       clientData: clientObj,
+      userId: selectedUserId || currentUser?.id || null,
       date,
       validityDays,
       dollarRate,
@@ -626,7 +652,7 @@ export default function PresupuestoEditor({
           </div>
         </div>
 
-        {/* Dollar rate for this budget */}
+        {/* Dollar rate + User Section Issuer */}
         <div className="bg-amber-50/70 border border-amber-200/80 rounded-xl p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs">
           <div className="flex items-center space-x-2 text-amber-900">
             <TrendingUp className="w-4 h-4 text-amber-600 flex-shrink-0" />
@@ -643,6 +669,7 @@ export default function PresupuestoEditor({
               </span>
               <input
                 type="number"
+                disabled={currentUser?.role === 'EMPLEADO'}
                 value={dollarRate}
                 onChange={(e) => {
                   const newR = parseFloat(e.target.value) || 1;
@@ -657,12 +684,48 @@ export default function PresupuestoEditor({
                   });
                   setBudgetMaterials(updated);
                 }}
-                className="w-full pl-6 pr-2 py-1.5 border border-neutral-300 rounded-lg font-bold text-neutral-900 bg-white"
+                className="w-full pl-6 pr-2 py-1.5 border border-neutral-300 rounded-lg font-bold text-neutral-900 bg-white disabled:bg-neutral-100 disabled:text-neutral-600"
               />
             </div>
             <span className="text-neutral-500 font-medium">ARS</span>
           </div>
         </div>
+
+        {/* Issuer / Section selector */}
+        {currentUser && (
+          <div className="bg-neutral-50 border border-neutral-200 rounded-xl p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs">
+            <div className="flex items-center space-x-2 text-neutral-800">
+              <UserCheck className="w-4 h-4 text-amber-600 shrink-0" />
+              <span>
+                {currentUser.role === 'SUPERADMIN' ? (
+                  <>
+                    <strong>Sección / Usuario que emite el presupuesto:</strong> Si elegís un empleado, saldrá solo su Nombre y Celular.
+                  </>
+                ) : (
+                  <>
+                    <strong>Emitido por:</strong> {currentUser.name} · <strong>Cel:</strong> {currentUser.phone} (sale en este presupuesto).
+                  </>
+                )}
+              </span>
+            </div>
+
+            {currentUser.role === 'SUPERADMIN' && usersList.length > 0 && (
+              <select
+                value={selectedUserId}
+                onChange={(e) => setSelectedUserId(e.target.value)}
+                className="px-3 py-1.5 border border-neutral-300 rounded-lg text-xs font-bold text-neutral-900 bg-white focus:ring-2 focus:ring-amber-500 focus:outline-none"
+              >
+                {usersList.map((u) => (
+                  <option key={u.id} value={u.id}>
+                    {u.role === 'SUPERADMIN'
+                      ? `${u.name} (Super Usuario - Empresa completa)`
+                      : `${u.name} · Cel: ${u.phone} (Empleado)`}
+                  </option>
+                ))}
+              </select>
+            )}
+          </div>
+        )}
       </div>
 
       {/* Card 2: Labor / Tasks */}

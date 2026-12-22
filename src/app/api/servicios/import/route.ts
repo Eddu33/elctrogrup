@@ -1,9 +1,18 @@
 import { NextResponse } from 'next/server';
 import prisma from '@/lib/prisma';
 import { parseServiciosExcel } from '@/lib/excelParser';
+import {
+  forbiddenResponse,
+  getSessionUser,
+  unauthorizedResponse,
+} from '@/lib/auth';
 
 export async function POST(request: Request) {
   try {
+    const session = await getSessionUser();
+    if (!session) return unauthorizedResponse();
+    if (session.role !== 'SUPERADMIN') return forbiddenResponse();
+
     const formData = await request.formData();
     const file = formData.get('file') as File | null;
 

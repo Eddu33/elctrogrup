@@ -9,6 +9,19 @@ datasource db {
   url      = env("DATABASE_URL")
 }
 
+model User {
+  id           String        @id @default(cuid())
+  username     String        @unique
+  passwordHash String
+  name         String
+  phone        String
+  role         String        @default("EMPLEADO") // "SUPERADMIN" | "EMPLEADO"
+  active       Boolean       @default(true)
+  createdAt    DateTime      @default(now())
+  updatedAt    DateTime      @updatedAt
+  presupuestos Presupuesto[]
+}
+
 model Client {
   id           String        @id @default(cuid())
   name         String
@@ -59,6 +72,10 @@ model Presupuesto {
   clientId          String?
   client            Client?                   @relation(fields: [clientId], references: [id], onDelete: SetNull)
   clientName        String?                   // Respaldo de nombre si no hay ID
+  userId            String?
+  user              User?                     @relation(fields: [userId], references: [id], onDelete: SetNull)
+  issuerName        String?
+  issuerPhone       String?
   createdAt         DateTime                  @default(now())
   updatedAt         DateTime                  @updatedAt
   materials         PresupuestoMaterialItem[]

@@ -7,8 +7,15 @@ import PresupuestoEditor from '@/components/PresupuestoEditor';
 function NuevoPresupuestoContent() {
   const searchParams = useSearchParams();
   const clientId = searchParams.get('clientId');
+  const forUserId = searchParams.get('forUserId');
 
-  return <PresupuestoEditor mode="create" preselectedClientId={clientId} />;
+  return (
+    <PresupuestoEditor
+      mode="create"
+      preselectedClientId={clientId}
+      preselectedUserId={forUserId}
+    />
+  );
 }
 
 export default function NuevoPresupuestoPage() {

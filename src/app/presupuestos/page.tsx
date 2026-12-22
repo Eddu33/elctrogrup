@@ -10,6 +10,8 @@ import {
   User,
   Trash2,
   Edit2,
+  UserCheck,
+  Phone,
 } from 'lucide-react';
 import { formatDate } from '@/lib/utils';
 import {
@@ -25,12 +27,33 @@ export default function PresupuestosPage() {
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
   const [selectedStatus, setSelectedStatus] = useState<string>('Todos');
-  const [selectedObra, setSelectedObra] = useState('Todas las obras');
-  const [obrasList, setObrasList] = useState<string[]>(['Todas las obras']);
+  const [selectedUserSection, setSelectedUserSection] = useState<string>('Todos');
+  const [usersList, setUsersList] = useState<any[]>([]);
+  const [currentUser, setCurrentUser] = useState<any>(null);
 
   useEffect(() => {
+    fetchAuthAndUsers();
     fetchPresupuestos();
   }, []);
+
+  const fetchAuthAndUsers = async () => {
+    try {
+      const meRes = await fetch('/api/auth/me');
+      if (meRes.ok) {
+        const meData = await meRes.json();
+        setCurrentUser(meData.user || null);
+        if (meData.user?.role === 'SUPERADMIN') {
+          const uRes = await fetch('/api/usuarios');
+          if (uRes.ok) {
+            const uData = await uRes.json();
+            setUsersList(uData.users || []);
+          }
+        }
+      }
+    } catch {
+      // ignore
+    }
+  };
 
   const fetchPresupuestos = async () => {
     setLoading(true);
@@ -55,8 +78,6 @@ export default function PresupuestosPage() {
     );
 
     setPresupuestos(combined);
-    const obras = Array.from(new Set(combined.map((p: any) => p.obra || 'Sin obra')));
-    setObrasList(['Todas las obras', ...(obras as string[])]);
     setLoading(false);
   };
 
@@ -101,23 +122,31 @@ export default function PresupuestosPage() {
     }
   };
 
-  // Filtered list by Search + Status + Obra
+  // Filtered list by Search + Status + User Section
   const filtered = presupuestos.filter((p) => {
     const matchesSearch =
       (p.title && p.title.toLowerCase().includes(search.toLowerCase())) ||
       (p.client?.name && p.client.name.toLowerCase().includes(search.toLowerCase())) ||
-      (p.clientName && p.clientName.toLowerCase().includes(search.toLowerCase()));
+      (p.clientName && p.clientName.toLowerCase().includes(search.toLowerCase())) ||
+      (p.issuerName && p.issuerName.toLowerCase().includes(search.toLowerCase()));
 
     const matchesStatus =
       selectedStatus === 'Todos' || (p.status || 'Borrador') === selectedStatus;
 
-    const matchesObra =
-      selectedObra === 'Todas las obras' || (p.obra || 'Sin obra') === selectedObra;
+    let matchesSection = true;
+    if (selectedUserSection !== 'Todos') {
+      if (selectedUserSection === 'superadmin') {
+        matchesSection = !p.userId || p.user?.role === 'SUPERADMIN';
+      } else {
+        matchesSection = p.userId === selectedUserSection;
+      }
+    }
 
-    return matchesSearch && matchesStatus && matchesObra;
+    return matchesSearch && matchesStatus && matchesSection;
   });
 
-  const sinObraCount = presupuestos.filter((p) => (p.obra || 'Sin obra') === 'Sin obra').length;
+  const isSuperAdmin = currentUser?.role === 'SUPERADMIN';
+  const isEmployee = currentUser?.role === 'EMPLEADO';
 
   const statusCounts: Record<string, number> = {
     Todos: presupuestos.length,
@@ -137,11 +166,15 @@ export default function PresupuestosPage() {
               <FileText className="w-5 h-5 text-amber-700" />
             </div>
             <h1 className="text-3xl font-black text-neutral-900 tracking-tight">
-              Presupuestos Hechos
+              {isEmployee && currentUser
+                ? `Mis Presupuestos — ${currentUser.name}`
+                : 'Presupuestos Hechos'}
             </h1>
           </div>
           <p className="text-xs sm:text-sm text-neutral-500 mt-1">
-            Todos tus presupuestos guardados en la página, organizados por estado para verlos y modificarlos cuando necesites.
+            {isEmployee && currentUser
+              ? `Sección personal de ${currentUser.name} (Cel: ${currentUser.phone}). Tus presupuestos muestran solo tu nombre y celular.`
+              : 'Todos tus presupuestos guardados en la página, organizados por estado y por sección de usuario.'}
           </p>
         </div>
 
@@ -225,27 +258,58 @@ export default function PresupuestosPage() {
           />
         </div>
 
-        {/* Obra Filter Tabs */}
-        <div className="flex items-center space-x-2 overflow-x-auto pb-1">
-          {obrasList.map((obra) => {
-            const isSelected = selectedObra === obra;
-
-            return (
+        {/* Secciones por Usuario (Super Usuario view) */}
+        {isSuperAdmin && usersList.length > 0 && (
+          <div className="space-y-1.5">
+            <div className="text-[11px] font-bold uppercase tracking-wider text-neutral-500">
+              Sección por Usuario / Empleado
+            </div>
+            <div className="flex items-center space-x-2 overflow-x-auto pb-1">
               <button
-                key={obra}
-                onClick={() => setSelectedObra(obra)}
-                className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-all whitespace-nowrap flex items-center space-x-1.5 ${
-                  isSelected
-                    ? 'bg-[#fef08a] text-neutral-900 border border-amber-300/80 shadow-xs'
+                onClick={() => setSelectedUserSection('Todos')}
+                className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all whitespace-nowrap ${
+                  selectedUserSection === 'Todos'
+                    ? 'bg-neutral-900 text-[#eab308]'
                     : 'bg-neutral-100 text-neutral-600 hover:bg-neutral-200/80'
                 }`}
               >
-                <span>{obra}</span>
-                {obra === 'Sin obra' && <span>· {sinObraCount}</span>}
+                Todos ({presupuestos.length})
               </button>
-            );
-          })}
-        </div>
+              <button
+                onClick={() => setSelectedUserSection('superadmin')}
+                className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all whitespace-nowrap ${
+                  selectedUserSection === 'superadmin'
+                    ? 'bg-[#fef08a] text-neutral-900 border border-amber-300/80'
+                    : 'bg-neutral-100 text-neutral-600 hover:bg-neutral-200/80'
+                }`}
+              >
+                Super Usuario (
+                {presupuestos.filter((p) => !p.userId || p.user?.role === 'SUPERADMIN').length}
+                )
+              </button>
+              {usersList
+                .filter((u) => u.role === 'EMPLEADO')
+                .map((u) => {
+                  const empCount = presupuestos.filter((p) => p.userId === u.id).length;
+                  return (
+                    <button
+                      key={u.id}
+                      onClick={() => setSelectedUserSection(u.id)}
+                      className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all whitespace-nowrap flex items-center space-x-1.5 ${
+                        selectedUserSection === u.id
+                          ? 'bg-[#fef08a] text-neutral-900 border border-amber-300/80 shadow-xs'
+                          : 'bg-neutral-100 text-neutral-600 hover:bg-neutral-200/80'
+                      }`}
+                    >
+                      <UserCheck className="w-3.5 h-3.5 text-amber-700" />
+                      <span>{u.name}</span>
+                      <span className="text-[10px] opacity-75">· {empCount}</span>
+                    </button>
+                  );
+                })}
+            </div>
+          </div>
+        )}
 
         {/* Budgets Grid */}
         {loading ? (
@@ -287,6 +351,16 @@ export default function PresupuestosPage() {
                       {p.client?.name || p.clientName || 'Sin cliente asignado'}
                     </span>
                   </div>
+
+                  {/* Employee / Issuer info */}
+                  {(p.user?.role === 'EMPLEADO' || (p.issuerName && p.user?.role !== 'SUPERADMIN' && p.userId)) && (
+                    <div className="flex items-center space-x-1.5 text-[11px] font-semibold text-amber-800 bg-amber-50 border border-amber-200/70 rounded-md px-2 py-1 mt-2 w-fit">
+                      <Phone className="w-3 h-3" />
+                      <span>
+                        {p.user?.name || p.issuerName} · {p.user?.phone || p.issuerPhone}
+                      </span>
+                    </div>
+                  )}
 
                   {/* Amount & Status Badge */}
                   <div className="flex items-center justify-between mt-3 pt-2">

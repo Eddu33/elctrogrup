@@ -1,5 +1,10 @@
 import { NextResponse } from 'next/server';
 import prisma from '@/lib/prisma';
+import {
+  forbiddenResponse,
+  getSessionUser,
+  unauthorizedResponse,
+} from '@/lib/auth';
 
 export async function GET(
   request: Request,
@@ -24,6 +29,10 @@ export async function PUT(
   { params }: { params: { id: string } }
 ) {
   try {
+    const session = await getSessionUser();
+    if (!session) return unauthorizedResponse();
+    if (session.role !== 'SUPERADMIN') return forbiddenResponse();
+
     const body = await request.json();
     const { name, category, unit, priceUSD, priceARS, brand, code, description } = body;
 
@@ -63,6 +72,10 @@ export async function DELETE(
   { params }: { params: { id: string } }
 ) {
   try {
+    const session = await getSessionUser();
+    if (!session) return unauthorizedResponse();
+    if (session.role !== 'SUPERADMIN') return forbiddenResponse();
+
     await prisma.material.delete({
       where: { id: params.id },
     });

@@ -1,5 +1,10 @@
 import { NextResponse } from 'next/server';
 import prisma from '@/lib/prisma';
+import {
+  forbiddenResponse,
+  getSessionUser,
+  unauthorizedResponse,
+} from '@/lib/auth';
 
 export async function GET(request: Request) {
   try {
@@ -48,6 +53,10 @@ export async function GET(request: Request) {
 
 export async function POST(request: Request) {
   try {
+    const session = await getSessionUser();
+    if (!session) return unauthorizedResponse();
+    if (session.role !== 'SUPERADMIN') return forbiddenResponse();
+
     const body = await request.json();
 
     // 0. Update Services Page Title or Half-Viático setting

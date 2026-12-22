@@ -1,11 +1,19 @@
 import { NextResponse } from 'next/server';
 import prisma from '@/lib/prisma';
+import {
+  forbiddenResponse,
+  getSessionUser,
+  unauthorizedResponse,
+} from '@/lib/auth';
 
 export async function POST(
   request: Request,
   { params }: { params: { id: string } }
 ) {
   try {
+    const session = await getSessionUser();
+    if (!session) return unauthorizedResponse();
+
     const original = await prisma.presupuesto.findUnique({
       where: { id: params.id },
       include: {
@@ -16,6 +24,10 @@ export async function POST(
 
     if (!original) {
       return NextResponse.json({ error: 'Presupuesto original no encontrado' }, { status: 404 });
+    }
+
+    if (session.role === 'EMPLEADO' && original.userId !== session.id) {
+      return forbiddenResponse('No tenés permisos para duplicar este presupuesto');
     }
 
     // Create a copy with status "Borrador" and title + " (Copia)"
@@ -29,6 +41,9 @@ export async function POST(
         dollarRate: original.dollarRate,
         clientId: original.clientId,
         clientName: original.clientName,
+        userId: session.role === 'EMPLEADO' ? session.id : original.userId ?? session.id,
+        issuerName: session.role === 'EMPLEADO' ? session.name : original.issuerName ?? session.name,
+        issuerPhone: session.role === 'EMPLEADO' ? session.phone : original.issuerPhone ?? session.phone,
         notes: original.notes,
         terms: original.terms,
         subtotalMaterials: original.subtotalMaterials,
@@ -62,6 +77,9 @@ export async function POST(
       },
       include: {
         client: true,
+        user: {
+          select: { id: true, name: true, phone: true, username: true, role: true },
+        },
         materials: true,
         labors: true,
       },

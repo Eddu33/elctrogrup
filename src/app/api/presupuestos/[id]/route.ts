@@ -1,16 +1,27 @@
 import { NextResponse } from 'next/server';
 import prisma from '@/lib/prisma';
 import { calculateBudgetBreakdown } from '@/lib/utils';
+import {
+  forbiddenResponse,
+  getSessionUser,
+  unauthorizedResponse,
+} from '@/lib/auth';
 
 export async function GET(
   request: Request,
   { params }: { params: { id: string } }
 ) {
   try {
+    const session = await getSessionUser();
+    if (!session) return unauthorizedResponse();
+
     const presupuesto = await prisma.presupuesto.findUnique({
       where: { id: params.id },
       include: {
         client: true,
+        user: {
+          select: { id: true, name: true, phone: true, username: true, role: true },
+        },
         materials: true,
         labors: true,
       },
@@ -18,6 +29,10 @@ export async function GET(
 
     if (!presupuesto) {
       return NextResponse.json({ error: 'Presupuesto no encontrado' }, { status: 404 });
+    }
+
+    if (session.role === 'EMPLEADO' && presupuesto.userId !== session.id) {
+      return forbiddenResponse('No tenés permisos para ver este presupuesto');
     }
 
     return NextResponse.json(presupuesto);
@@ -32,6 +47,19 @@ export async function PUT(
   { params }: { params: { id: string } }
 ) {
   try {
+    const session = await getSessionUser();
+    if (!session) return unauthorizedResponse();
+
+    const existing = await prisma.presupuesto.findUnique({
+      where: { id: params.id },
+    });
+    if (!existing) {
+      return NextResponse.json({ error: 'Presupuesto no encontrado' }, { status: 404 });
+    }
+    if (session.role === 'EMPLEADO' && existing.userId !== session.id) {
+      return forbiddenResponse('No tenés permisos para editar este presupuesto');
+    }
+
     const body = await request.json();
     const {
       title,
@@ -39,6 +67,7 @@ export async function PUT(
       status,
       clientId,
       clientName,
+      userId: requestedUserId,
       date,
       validityDays,
       dollarRate,
@@ -99,6 +128,18 @@ export async function PUT(
       ...(notes !== undefined && { notes }),
       ...(terms !== undefined && { terms }),
     };
+
+    if (session.role === 'SUPERADMIN' && requestedUserId) {
+      const targetUser = await prisma.user.findUnique({
+        where: { id: requestedUserId },
+        select: { id: true, name: true, phone: true },
+      });
+      if (targetUser) {
+        updateData.userId = targetUser.id;
+        updateData.issuerName = targetUser.name;
+        updateData.issuerPhone = targetUser.phone;
+      }
+    }
 
     if (materials || labors) {
       // First delete existing child items
@@ -186,6 +227,9 @@ export async function PUT(
       data: updateData,
       include: {
         client: true,
+        user: {
+          select: { id: true, name: true, phone: true, username: true, role: true },
+        },
         materials: true,
         labors: true,
       },
@@ -203,6 +247,19 @@ export async function DELETE(
   { params }: { params: { id: string } }
 ) {
   try {
+    const session = await getSessionUser();
+    if (!session) return unauthorizedResponse();
+
+    const existing = await prisma.presupuesto.findUnique({
+      where: { id: params.id },
+    });
+    if (!existing) {
+      return NextResponse.json({ error: 'Presupuesto no encontrado' }, { status: 404 });
+    }
+    if (session.role === 'EMPLEADO' && existing.userId !== session.id) {
+      return forbiddenResponse('No tenés permisos para eliminar este presupuesto');
+    }
+
     await prisma.presupuesto.delete({
       where: { id: params.id },
     });

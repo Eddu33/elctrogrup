@@ -1,15 +1,30 @@
 import { NextResponse } from 'next/server';
 import prisma from '@/lib/prisma';
 import { calculateBudgetBreakdown } from '@/lib/utils';
+import { getSessionUser, unauthorizedResponse } from '@/lib/auth';
 
 export async function GET(request: Request) {
   try {
+    const session = await getSessionUser();
+    if (!session) return unauthorizedResponse();
+
     const { searchParams } = new URL(request.url);
     const q = searchParams.get('q');
     const obra = searchParams.get('obra');
     const status = searchParams.get('status');
+    const userIdParam = searchParams.get('userId');
 
     const where: any = {};
+    if (session.role === 'EMPLEADO') {
+      where.userId = session.id;
+    } else if (userIdParam && userIdParam !== 'Todos') {
+      if (userIdParam === 'superadmin') {
+        where.OR = [{ userId: null }, { user: { role: 'SUPERADMIN' } }];
+      } else {
+        where.userId = userIdParam;
+      }
+    }
+
     if (obra && obra !== 'Todas las obras') {
       where.obra = obra;
     }
@@ -17,12 +32,19 @@ export async function GET(request: Request) {
       where.status = status;
     }
     if (q) {
-      where.OR = [
+      const searchConds = [
         { title: { contains: q, mode: 'insensitive' } },
         { obra: { contains: q, mode: 'insensitive' } },
         { clientName: { contains: q, mode: 'insensitive' } },
+        { issuerName: { contains: q, mode: 'insensitive' } },
         { client: { name: { contains: q, mode: 'insensitive' } } },
       ];
+      if (where.OR) {
+        where.AND = [{ OR: where.OR }, { OR: searchConds }];
+        delete where.OR;
+      } else {
+        where.OR = searchConds;
+      }
     }
 
     const presupuestos = await prisma.presupuesto.findMany({
@@ -30,6 +52,9 @@ export async function GET(request: Request) {
       orderBy: { createdAt: 'desc' },
       include: {
         client: true,
+        user: {
+          select: { id: true, name: true, phone: true, username: true, role: true },
+        },
         _count: {
           select: { materials: true, labors: true },
         },
@@ -45,6 +70,9 @@ export async function GET(request: Request) {
 
 export async function POST(request: Request) {
   try {
+    const session = await getSessionUser();
+    if (!session) return unauthorizedResponse();
+
     const body = await request.json();
     const {
       title,
@@ -52,6 +80,7 @@ export async function POST(request: Request) {
       status,
       clientId,
       clientName,
+      userId: requestedUserId,
       date,
       validityDays,
       dollarRate,
@@ -153,6 +182,21 @@ export async function POST(request: Request) {
       if (client) finalClientName = client.name;
     }
 
+    // Assign owner/issuer user (Employees always own their own budgets)
+    let targetUser = session;
+    if (session.role === 'SUPERADMIN' && requestedUserId) {
+      const found = await prisma.user.findUnique({
+        where: { id: requestedUserId },
+        select: { id: true, username: true, name: true, phone: true, role: true, active: true },
+      });
+      if (found) {
+        targetUser = {
+          ...found,
+          role: found.role === 'SUPERADMIN' ? 'SUPERADMIN' : 'EMPLEADO',
+        };
+      }
+    }
+
     const presupuesto = await prisma.presupuesto.create({
       data: {
         title: title.trim(),
@@ -163,6 +207,9 @@ export async function POST(request: Request) {
         dollarRate: parseFloat(dollarRate) || 1570,
         clientId: finalClientId,
         clientName: finalClientName,
+        userId: targetUser.id,
+        issuerName: targetUser.name,
+        issuerPhone: targetUser.phone,
         notes: notes || null,
         terms: terms || null,
         subtotalMaterials,
@@ -180,6 +227,9 @@ export async function POST(request: Request) {
       },
       include: {
         client: true,
+        user: {
+          select: { id: true, name: true, phone: true, username: true, role: true },
+        },
         materials: true,
         labors: true,
       },

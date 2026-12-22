@@ -2,7 +2,7 @@
 
 import React, { useState, useEffect, useRef } from 'react';
 import Link from 'next/link';
-import { usePathname } from 'next/navigation';
+import { usePathname, useRouter } from 'next/navigation';
 import {
   Home,
   FileText,
@@ -15,23 +15,35 @@ import {
   X,
   Check,
   Menu,
+  LogOut,
+  ShieldCheck,
+  UserCheck,
+  Plus,
 } from 'lucide-react';
 
 export default function Navbar() {
   const pathname = usePathname();
+  const router = useRouter();
   const [dollarRate, setDollarRate] = useState<number>(1570);
   const [showDollarModal, setShowDollarModal] = useState(false);
   const [newRate, setNewRate] = useState<string>('1570');
   const [loadingRate, setLoadingRate] = useState(false);
-  const [syncStatus, setSyncStatus] = useState<'synced' | 'saving' | 'offline'>('synced');
   const [companyName, setCompanyName] = useState('ELECTRO GROUP');
   const [logoUrl, setLogoUrl] = useState<string>('');
   const [servicesTitle, setServicesTitle] = useState('Servicios 2026');
+  const [currentUser, setCurrentUser] = useState<{
+    id: string;
+    username: string;
+    name: string;
+    phone: string;
+    role: 'SUPERADMIN' | 'EMPLEADO';
+  } | null>(null);
   const [menuOpen, setMenuOpen] = useState(false);
   const menuRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
     fetchSettings();
+    fetchMe();
     const handleDollarEvent = (e: any) => {
       if (e.detail) {
         setDollarRate(e.detail);
@@ -49,6 +61,9 @@ export default function Navbar() {
         if (e.detail.logoUrl !== undefined) setLogoUrl(e.detail.logoUrl);
       }
     };
+    const handleAuthChanged = () => {
+      fetchMe();
+    };
     const handleClickOutside = (e: MouseEvent) => {
       if (menuRef.current && !menuRef.current.contains(e.target as Node)) {
         setMenuOpen(false);
@@ -57,18 +72,43 @@ export default function Navbar() {
     window.addEventListener('dollarRateUpdated', handleDollarEvent);
     window.addEventListener('servicesTitleUpdated', handleTitleEvent);
     window.addEventListener('companySettingsUpdated', handleSettingsEvent);
+    window.addEventListener('authChanged', handleAuthChanged);
     document.addEventListener('mousedown', handleClickOutside);
     return () => {
       window.removeEventListener('dollarRateUpdated', handleDollarEvent);
       window.removeEventListener('servicesTitleUpdated', handleTitleEvent);
       window.removeEventListener('companySettingsUpdated', handleSettingsEvent);
+      window.removeEventListener('authChanged', handleAuthChanged);
       document.removeEventListener('mousedown', handleClickOutside);
     };
   }, []);
 
   useEffect(() => {
     setMenuOpen(false);
+    if (pathname !== '/login') {
+      fetchMe();
+    }
   }, [pathname]);
+
+  const fetchMe = async () => {
+    try {
+      const res = await fetch('/api/auth/me');
+      if (res.ok) {
+        const data = await res.json();
+        setCurrentUser(data.user || null);
+      }
+    } catch {
+      // ignore
+    }
+  };
+
+  const handleLogout = async () => {
+    await fetch('/api/auth/logout', { method: 'POST' });
+    setCurrentUser(null);
+    setMenuOpen(false);
+    router.push('/login');
+    router.refresh();
+  };
 
   const fetchSettings = async () => {
     try {
@@ -128,14 +168,27 @@ export default function Navbar() {
     }
   };
 
-  const navLinks = [
-    { href: '/', label: 'Inicio', icon: Home },
-    { href: '/presupuestos', label: 'Presupuestos Hechos', icon: FileText },
-    { href: '/servicios', label: servicesTitle, icon: FileSpreadsheet },
-    { href: '/materiales', label: 'Materiales', icon: Package },
-    { href: '/clientes', label: 'Clientes', icon: Users },
-    { href: '/configuracion', label: 'Ajustes', icon: Settings },
-  ];
+  if (pathname === '/login') {
+    return null;
+  }
+
+  const isSuperAdmin = currentUser?.role === 'SUPERADMIN';
+
+  const navLinks = isSuperAdmin
+    ? [
+        { href: '/', label: 'Inicio', icon: Home },
+        { href: '/presupuestos', label: 'Presupuestos Hechos', icon: FileText },
+        { href: '/usuarios', label: 'Usuarios / Empleados', icon: UserCheck },
+        { href: '/servicios', label: servicesTitle, icon: FileSpreadsheet },
+        { href: '/materiales', label: 'Materiales', icon: Package },
+        { href: '/clientes', label: 'Clientes', icon: Users },
+        { href: '/configuracion', label: 'Ajustes', icon: Settings },
+      ]
+    : [
+        { href: '/', label: 'Mi Sección (Inicio)', icon: Home },
+        { href: '/presupuestos/nuevo', label: 'Cargar Presupuesto', icon: Plus },
+        { href: '/presupuestos', label: 'Mis Presupuestos', icon: FileText },
+      ];
 
   return (
     <>
@@ -165,7 +218,33 @@ export default function Navbar() {
 
             {/* Hamburger Dropdown Menu */}
             {menuOpen && (
-              <div className="absolute left-0 top-16 sm:top-20 w-64 bg-[#14161c] border border-neutral-800 rounded-2xl shadow-2xl py-2 z-50 animate-in fade-in slide-in-from-top-2 duration-150">
+              <div className="absolute left-0 top-16 sm:top-20 w-72 bg-[#14161c] border border-neutral-800 rounded-2xl shadow-2xl py-2 z-50 animate-in fade-in slide-in-from-top-2 duration-150">
+                {currentUser && (
+                  <div className="px-4 py-2.5 border-b border-neutral-800 flex items-center space-x-2.5">
+                    <div
+                      className={`w-8 h-8 rounded-lg flex items-center justify-center shrink-0 ${
+                        isSuperAdmin
+                          ? 'bg-[#eab308] text-neutral-950'
+                          : 'bg-neutral-800 text-[#eab308]'
+                      }`}
+                    >
+                      {isSuperAdmin ? (
+                        <ShieldCheck className="w-4 h-4" />
+                      ) : (
+                        <UserCheck className="w-4 h-4" />
+                      )}
+                    </div>
+                    <div className="min-w-0">
+                      <div className="text-xs font-bold text-white truncate">
+                        {currentUser.name}
+                      </div>
+                      <div className="text-[10px] text-neutral-400 truncate">
+                        {isSuperAdmin ? 'Super Usuario' : `Empleado · Cel: ${currentUser.phone}`}
+                      </div>
+                    </div>
+                  </div>
+                )}
+
                 <div className="px-4 py-2 border-b border-neutral-800/80 text-[10px] font-bold uppercase tracking-wider text-neutral-400">
                   Menú de Opciones
                 </div>
@@ -196,20 +275,55 @@ export default function Navbar() {
                     );
                   })}
                 </nav>
+
+                {currentUser && (
+                  <div className="px-2 pt-1.5 mt-1 border-t border-neutral-800">
+                    <button
+                      type="button"
+                      onClick={handleLogout}
+                      className="w-full flex items-center space-x-3 px-3 py-2.5 rounded-xl text-sm font-semibold text-red-400 hover:bg-red-950/40 hover:text-red-300 transition-colors"
+                    >
+                      <LogOut className="w-4 h-4" />
+                      <span>Cerrar sesión</span>
+                    </button>
+                  </div>
+                )}
               </div>
             )}
           </div>
 
-          {/* Right: USD Rate Visualization */}
-          <div className="flex items-center">
+          {/* Right: USD Rate Visualization + Quick Logout */}
+          <div className="flex items-center space-x-2">
             <button
-              onClick={() => setShowDollarModal(true)}
-              className="flex items-center space-x-2 px-3.5 py-2 bg-neutral-900 hover:bg-neutral-800 rounded-xl border border-neutral-700 text-xs sm:text-sm font-bold text-white transition-all cursor-pointer shadow-xs"
-              title="Click para cambiar cotización del dólar"
+              onClick={() => {
+                if (isSuperAdmin) setShowDollarModal(true);
+              }}
+              className={`flex items-center space-x-2 px-3.5 py-2 bg-neutral-900 rounded-xl border border-neutral-700 text-xs sm:text-sm font-bold text-white transition-all shadow-xs ${
+                isSuperAdmin
+                  ? 'hover:bg-neutral-800 cursor-pointer'
+                  : 'cursor-default opacity-90'
+              }`}
+              title={
+                isSuperAdmin
+                  ? 'Click para cambiar cotización del dólar'
+                  : 'Cotización actual del dólar'
+              }
             >
               <TrendingUp className="w-4 h-4 text-[#eab308]" />
               <span>USD: ${dollarRate.toLocaleString('es-AR')}</span>
             </button>
+
+            {currentUser && (
+              <button
+                type="button"
+                onClick={handleLogout}
+                title="Cerrar sesión / Cambiar de usuario"
+                className="hidden sm:flex items-center space-x-1.5 px-3 py-2 bg-neutral-900 hover:bg-neutral-800 rounded-xl border border-neutral-700 text-xs font-bold text-neutral-300 hover:text-white transition-colors"
+              >
+                <LogOut className="w-3.5 h-3.5 text-red-400" />
+                <span>Salir</span>
+              </button>
+            )}
           </div>
         </div>
       </header>
@@ -219,17 +333,21 @@ export default function Navbar() {
         <div className="flex items-center space-x-2">
           <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span>
           <span>
-            Presupuestos guardados en la página y sincronizados con la base de datos.
+            {currentUser && !isSuperAdmin
+              ? `Sección de ${currentUser.name} · Cel: ${currentUser.phone} (en tus presupuestos sale solo tu nombre y celular).`
+              : 'Presupuestos guardados en la página y sincronizados con la base de datos.'}
           </span>
         </div>
         <div className="hidden sm:flex items-center space-x-3 text-[11px] text-neutral-500">
           <span>Dólar activo: <strong>${dollarRate} ARS</strong></span>
-          <button
-            onClick={() => setShowDollarModal(true)}
-            className="text-amber-600 hover:text-amber-700 underline font-medium"
-          >
-            Modificar
-          </button>
+          {isSuperAdmin && (
+            <button
+              onClick={() => setShowDollarModal(true)}
+              className="text-amber-600 hover:text-amber-700 underline font-medium"
+            >
+              Modificar
+            </button>
+          )}
         </div>
       </div>
 

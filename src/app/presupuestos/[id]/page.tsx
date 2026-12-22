@@ -200,11 +200,30 @@ export default function PresupuestoDetailPage({
     doc.setFontSize(18);
     doc.text(cName, textStartX, 15);
 
-    doc.setFontSize(8);
-    doc.setFont('helvetica', 'normal');
-    doc.setTextColor(200, 200, 200);
-    doc.text(`Titular: ${oName}  |  CUIT: ${cuit}`, textStartX, 22);
-    doc.text(`Tel: ${tel}  |  Email: ${email}  |  ${address}`, textStartX, 28);
+    const isEmployeeIssuer =
+      presupuesto.user?.role === 'EMPLEADO' ||
+      (Boolean(presupuesto.issuerName || presupuesto.issuerPhone) &&
+        presupuesto.user?.role !== 'SUPERADMIN' &&
+        Boolean(presupuesto.userId));
+    const employeeName = presupuesto.user?.name || presupuesto.issuerName || '';
+    const employeePhone = presupuesto.user?.phone || presupuesto.issuerPhone || '';
+
+    if (isEmployeeIssuer) {
+      doc.setFontSize(10);
+      doc.setFont('helvetica', 'bold');
+      doc.setTextColor(235, 235, 235);
+      doc.text(`${employeeName}`, textStartX, 22);
+      doc.setFont('helvetica', 'normal');
+      doc.setFontSize(9.5);
+      doc.setTextColor(220, 220, 220);
+      doc.text(`Cel: ${employeePhone || '—'}`, textStartX, 28);
+    } else {
+      doc.setFontSize(8);
+      doc.setFont('helvetica', 'normal');
+      doc.setTextColor(200, 200, 200);
+      doc.text(`Titular: ${oName}  |  CUIT: ${cuit}`, textStartX, 22);
+      doc.text(`Tel: ${tel}  |  Email: ${email}  |  ${address}`, textStartX, 28);
+    }
 
     // Document Type & Date in Header (Right side, NO #number)
     doc.setFont('helvetica', 'bold');
@@ -531,6 +550,15 @@ export default function PresupuestoDetailPage({
               <span className="text-xs text-neutral-500">
                 {formatDate(presupuesto.date || presupuesto.createdAt)}
               </span>
+              {(presupuesto.user?.role === 'EMPLEADO' ||
+                (Boolean(presupuesto.issuerName || presupuesto.issuerPhone) &&
+                  presupuesto.user?.role !== 'SUPERADMIN' &&
+                  Boolean(presupuesto.userId))) && (
+                <span className="text-xs font-bold text-neutral-800 bg-neutral-100 border border-neutral-200 px-2 py-0.5 rounded">
+                  {presupuesto.user?.name || presupuesto.issuerName} · Cel:{' '}
+                  {presupuesto.user?.phone || presupuesto.issuerPhone || '—'}
+                </span>
+              )}
             </div>
             <h1 className="text-2xl sm:text-3xl font-black text-neutral-900 tracking-tight mt-0.5">
               {presupuesto.title}
@@ -708,9 +736,19 @@ export default function PresupuestoDetailPage({
               />
               <div>
                 <div className="font-black text-lg">{companySettings?.companyName || 'ELECTRO GROUP'}</div>
-                <div className="text-[11px] text-neutral-300">
-                  {companySettings?.ownerName || 'Pedro Espinosa Molina'} · CUIT: {companySettings?.cuitDni || '20-30405060-7'} · Tel: {companySettings?.phone || '3512477860'}
-                </div>
+                {presupuesto.user?.role === 'EMPLEADO' ||
+                (Boolean(presupuesto.issuerName || presupuesto.issuerPhone) &&
+                  presupuesto.user?.role !== 'SUPERADMIN' &&
+                  Boolean(presupuesto.userId)) ? (
+                  <div className="text-xs text-neutral-200 font-semibold">
+                    {presupuesto.user?.name || presupuesto.issuerName} · Cel:{' '}
+                    {presupuesto.user?.phone || presupuesto.issuerPhone || '—'}
+                  </div>
+                ) : (
+                  <div className="text-[11px] text-neutral-300">
+                    {companySettings?.ownerName || 'Pedro Espinosa Molina'} · CUIT: {companySettings?.cuitDni || '20-30405060-7'} · Tel: {companySettings?.phone || '3512477860'}
+                  </div>
+                )}
               </div>
             </div>
             <div className="text-right">
