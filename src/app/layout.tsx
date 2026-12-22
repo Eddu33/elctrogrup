@@ -15,7 +15,7 @@ export default function RootLayout({
 }>) {
   return (
     <html lang="es">
-      <body className="min-h-screen flex flex-col bg-[#f8f9fa] text-neutral-900 antialiased relative">
+      <body className="min-h-screen flex flex-col bg-[#e5e7eb] text-neutral-900 antialiased relative">
         <AppWatermark />
         <Navbar />
         <main className="flex-1 w-full max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6">
