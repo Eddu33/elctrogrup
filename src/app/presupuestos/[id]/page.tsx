@@ -22,6 +22,9 @@ import {
   TrendingUp,
   ShoppingCart,
   Edit2,
+  Eye,
+  X,
+  ExternalLink,
 } from 'lucide-react';
 import { formatARS, formatUSD, formatDate, calculateBudgetBreakdown } from '@/lib/utils';
 import {
@@ -48,10 +51,24 @@ export default function PresupuestoDetailPage({
   const [exportingPDF, setExportingPDF] = useState(false);
   const [shareToast, setShareToast] = useState<string | null>(null);
   const [docType, setDocType] = useState<'PRESUPUESTO' | 'FACTURA' | 'RECIBO'>('PRESUPUESTO');
+  const [previewPdf, setPreviewPdf] = useState<{
+    url: string;
+    fileName: string;
+    type: 'PRESUPUESTO' | 'FACTURA' | 'RECIBO';
+  } | null>(null);
+  const [loadingPreview, setLoadingPreview] = useState(false);
 
   useEffect(() => {
     fetchPresupuestoAndSettings();
   }, [params.id]);
+
+  useEffect(() => {
+    return () => {
+      if (previewPdf?.url) {
+        URL.revokeObjectURL(previewPdf.url);
+      }
+    };
+  }, [previewPdf]);
 
   const fetchPresupuestoAndSettings = async () => {
     try {
@@ -461,6 +478,32 @@ export default function PresupuestoDetailPage({
     return { doc, fileName };
   };
 
+  // Open Exact PDF Preview Modal
+  const handleOpenPreview = async (selectedType: 'PRESUPUESTO' | 'FACTURA' | 'RECIBO' = docType) => {
+    if (!presupuesto) return;
+    setLoadingPreview(true);
+    try {
+      const built = await buildPresupuestoPDF(selectedType);
+      if (built) {
+        const blob = built.doc.output('blob');
+        const url = URL.createObjectURL(blob);
+        setPreviewPdf((prev) => {
+          if (prev?.url) URL.revokeObjectURL(prev.url);
+          return { url, fileName: built.fileName, type: selectedType };
+        });
+      }
+    } finally {
+      setLoadingPreview(false);
+    }
+  };
+
+  const handleClosePreview = () => {
+    setPreviewPdf((prev) => {
+      if (prev?.url) URL.revokeObjectURL(prev.url);
+      return null;
+    });
+  };
+
   // Download PDF
   const handleGeneratePDF = async (selectedType: 'PRESUPUESTO' | 'FACTURA' | 'RECIBO' = docType) => {
     if (!presupuesto) return;
@@ -621,6 +664,18 @@ export default function PresupuestoDetailPage({
             ))}
           </div>
 
+          {/* Vista Previa Button */}
+          <button
+            type="button"
+            onClick={() => handleOpenPreview(docType)}
+            disabled={loadingPreview}
+            className="px-4 py-2 bg-white hover:bg-neutral-100 border border-neutral-300 text-neutral-900 font-bold rounded-xl text-xs flex items-center space-x-1.5 shadow-sm transition-colors"
+            title="Ver exactamente cómo queda el PDF antes de descargarlo"
+          >
+            <Eye className="w-4 h-4 text-amber-600" />
+            <span>{loadingPreview ? 'Cargando vista...' : 'Vista Previa'}</span>
+          </button>
+
           {/* PDF Button */}
           <button
             onClick={() => handleGeneratePDF(docType)}
@@ -731,8 +786,8 @@ export default function PresupuestoDetailPage({
       {/* Main Budget Card (clean, without watermark) */}
       <div className="bg-white rounded-2xl border border-neutral-200/90 shadow-sm p-6 sm:p-8 space-y-6">
         <div className="space-y-6">
-          {/* Print Header with Official Logo */}
-          <div className="hidden print:flex items-center justify-between bg-[#0f1014] text-white p-4 rounded-xl border-b-4 border-[#eab308]">
+          {/* Letterhead Banner with Official Logo (visible on screen and print) */}
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-[#0f1014] text-white p-4 sm:p-5 rounded-xl border-b-4 border-[#eab308]">
             <div className="flex items-center space-x-3">
               <img
                 src={companySettings?.logoUrl || '/electro-group-logo.png'}
@@ -929,6 +984,115 @@ export default function PresupuestoDetailPage({
         </div>
         </div>
       </div>
+
+      {/* PDF Exact Preview Modal */}
+      {previewPdf && (
+        <div className="fixed inset-0 bg-black/75 z-50 flex items-center justify-center p-2 sm:p-4 backdrop-blur-sm print:hidden">
+          <div className="bg-white rounded-2xl shadow-2xl w-full max-w-5xl overflow-hidden flex flex-col border border-neutral-300 animate-in fade-in zoom-in-95 duration-150">
+            {/* Modal Header */}
+            <div className="bg-[#0f1014] text-white px-4 py-3 flex flex-wrap items-center justify-between gap-3 border-b-2 border-[#eab308]">
+              <div className="flex items-center space-x-2.5 min-w-0">
+                <Eye className="w-4 h-4 text-[#eab308] shrink-0" />
+                <span className="text-xs sm:text-sm font-black truncate">
+                  Vista Previa: {previewPdf.fileName}
+                </span>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2">
+                <div className="inline-flex rounded-lg bg-neutral-800 p-0.5 border border-neutral-700">
+                  {(['PRESUPUESTO', 'FACTURA', 'RECIBO'] as const).map((t) => (
+                    <button
+                      key={t}
+                      type="button"
+                      onClick={() => {
+                        setDocType(t);
+                        handleOpenPreview(t);
+                      }}
+                      className={`px-2.5 py-1 rounded-md text-[11px] font-bold transition-colors ${
+                        previewPdf.type === t
+                          ? 'bg-[#eab308] text-neutral-950'
+                          : 'text-neutral-300 hover:text-white'
+                      }`}
+                    >
+                      {t === 'PRESUPUESTO' ? 'Presupuesto' : t === 'FACTURA' ? 'Factura' : 'Recibo'}
+                    </button>
+                  ))}
+                </div>
+
+                <a
+                  href={previewPdf.url}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="px-3 py-1.5 bg-neutral-800 hover:bg-neutral-700 text-white font-bold rounded-lg text-xs flex items-center space-x-1 border border-neutral-700"
+                >
+                  <ExternalLink className="w-3.5 h-3.5" />
+                  <span className="hidden sm:inline">Abrir en pestaña</span>
+                </a>
+
+                <button
+                  type="button"
+                  onClick={() => handleGeneratePDF(previewPdf.type)}
+                  disabled={exportingPDF}
+                  className="px-3.5 py-1.5 bg-[#eab308] hover:bg-[#ca8a04] text-neutral-950 font-black rounded-lg text-xs flex items-center space-x-1.5"
+                >
+                  <Download className="w-3.5 h-3.5 stroke-[2.5]" />
+                  <span>Descargar</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={handleClosePreview}
+                  aria-label="Cerrar vista previa"
+                  className="p-1.5 rounded-lg text-neutral-300 hover:text-white hover:bg-neutral-800 transition-colors"
+                >
+                  <X className="w-5 h-5" />
+                </button>
+              </div>
+            </div>
+
+            {/* Modal PDF Body */}
+            <div className="bg-neutral-200 p-2 sm:p-4">
+              {loadingPreview ? (
+                <div className="h-[72vh] flex items-center justify-center text-sm font-semibold text-neutral-600">
+                  Generando vista previa del PDF...
+                </div>
+              ) : (
+                <>
+                  <iframe
+                    src={previewPdf.url}
+                    title="Vista previa PDF"
+                    className="hidden sm:block w-full h-[76vh] rounded-xl border border-neutral-300 bg-white shadow-inner"
+                  />
+                  <div className="sm:hidden bg-white rounded-xl p-6 text-center space-y-4 border border-neutral-300">
+                    <p className="text-xs text-neutral-600 font-medium">
+                      El documento PDF exacto está listo para visualizarse o descargarse:
+                    </p>
+                    <div className="flex flex-col gap-2.5">
+                      <a
+                        href={previewPdf.url}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="w-full py-2.5 bg-neutral-900 text-white font-bold rounded-xl text-xs flex items-center justify-center space-x-1.5"
+                      >
+                        <ExternalLink className="w-4 h-4 text-[#eab308]" />
+                        <span>Abrir PDF en pantalla completa</span>
+                      </a>
+                      <button
+                        type="button"
+                        onClick={() => handleGeneratePDF(previewPdf.type)}
+                        className="w-full py-2.5 bg-[#eab308] text-neutral-950 font-black rounded-xl text-xs flex items-center justify-center space-x-1.5"
+                      >
+                        <Download className="w-4 h-4" />
+                        <span>Descargar {previewPdf.fileName}</span>
+                      </button>
+                    </div>
+                  </div>
+                </>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
