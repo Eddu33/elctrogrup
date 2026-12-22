@@ -179,27 +179,6 @@ export default function PresupuestoDetailPage({
     const email = companySettings?.email || 'contacto@electrogroup.com.ar';
     const address = companySettings?.address || 'Córdoba, Argentina';
 
-    // Header bar (Black banner with all company info)
-    doc.setFillColor(15, 16, 20);
-    doc.rect(0, 0, 210, 36, 'F');
-
-    // Yellow accent stripe
-    doc.setFillColor(234, 179, 8);
-    doc.rect(0, 36, 210, 2, 'F');
-
-    // Official Logo in PDF Header
-    let textStartX = 14;
-    if (logos.headerDataUrl) {
-      doc.addImage(logos.headerDataUrl, 'PNG', 12, 5, 26, 26);
-      textStartX = 42;
-    }
-
-    // Company Title in Header
-    doc.setTextColor(255, 255, 255);
-    doc.setFont('helvetica', 'bold');
-    doc.setFontSize(18);
-    doc.text(cName, textStartX, 15);
-
     const isEmployeeIssuer =
       presupuesto.user?.role === 'EMPLEADO' ||
       (Boolean(presupuesto.issuerName || presupuesto.issuerPhone) &&
@@ -207,22 +186,48 @@ export default function PresupuestoDetailPage({
         Boolean(presupuesto.userId));
     const employeeName = presupuesto.user?.name || presupuesto.issuerName || '';
     const employeePhone = presupuesto.user?.phone || presupuesto.issuerPhone || '';
+    const bannerHeight = isEmployeeIssuer ? 38 : 36;
 
-    if (isEmployeeIssuer) {
-      doc.setFontSize(10);
+    // Header bar (Black banner with all company info)
+    doc.setFillColor(15, 16, 20);
+    doc.rect(0, 0, 210, bannerHeight, 'F');
+
+    // Yellow accent stripe
+    doc.setFillColor(234, 179, 8);
+    doc.rect(0, bannerHeight, 210, 2, 'F');
+
+    // Official Logo in PDF Header
+    let textStartX = 14;
+    if (logos.headerDataUrl) {
+      doc.addImage(logos.headerDataUrl, 'PNG', 12, isEmployeeIssuer ? 6 : 5, 26, 26);
+      textStartX = 42;
+    }
+
+    // Company Title & Full Info in Letterhead (Membrete)
+    doc.setTextColor(255, 255, 255);
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(18);
+    doc.text(cName, textStartX, isEmployeeIssuer ? 13 : 15);
+
+    doc.setFontSize(8);
+    doc.setFont('helvetica', 'normal');
+    doc.setTextColor(200, 200, 200);
+    doc.text(`Titular: ${oName}  |  CUIT: ${cuit}`, textStartX, isEmployeeIssuer ? 19.5 : 22);
+    doc.text(
+      `Tel: ${tel}  |  Email: ${email}  |  ${address}`,
+      textStartX,
+      isEmployeeIssuer ? 25 : 28
+    );
+
+    if (isEmployeeIssuer && employeeName) {
       doc.setFont('helvetica', 'bold');
-      doc.setTextColor(235, 235, 235);
-      doc.text(`${employeeName}`, textStartX, 22);
-      doc.setFont('helvetica', 'normal');
-      doc.setFontSize(9.5);
-      doc.setTextColor(220, 220, 220);
-      doc.text(`Cel: ${employeePhone || '—'}`, textStartX, 28);
-    } else {
-      doc.setFontSize(8);
-      doc.setFont('helvetica', 'normal');
-      doc.setTextColor(200, 200, 200);
-      doc.text(`Titular: ${oName}  |  CUIT: ${cuit}`, textStartX, 22);
-      doc.text(`Tel: ${tel}  |  Email: ${email}  |  ${address}`, textStartX, 28);
+      doc.setFontSize(8.5);
+      doc.setTextColor(234, 179, 8);
+      doc.text(
+        `Realizado por: ${employeeName}${employeePhone ? `  |  Cel: ${employeePhone}` : ''}`,
+        textStartX,
+        32
+      );
     }
 
     // Document Type & Date in Header (Right side, NO #number)
@@ -244,7 +249,7 @@ export default function PresupuestoDetailPage({
     }
 
     // DATOS DEL CLIENTE: Big Work Title + Vertical Client Details only
-    let curY = 44;
+    let curY = isEmployeeIssuer ? 46 : 44;
     const clientFullName = presupuesto.client?.name || presupuesto.clientName || '—';
     const clientAddress =
       [presupuesto.client?.address, presupuesto.client?.city].filter(Boolean).join(', ') ||
@@ -736,17 +741,20 @@ export default function PresupuestoDetailPage({
               />
               <div>
                 <div className="font-black text-lg">{companySettings?.companyName || 'ELECTRO GROUP'}</div>
-                {presupuesto.user?.role === 'EMPLEADO' ||
-                (Boolean(presupuesto.issuerName || presupuesto.issuerPhone) &&
-                  presupuesto.user?.role !== 'SUPERADMIN' &&
-                  Boolean(presupuesto.userId)) ? (
-                  <div className="text-xs text-neutral-200 font-semibold">
-                    {presupuesto.user?.name || presupuesto.issuerName} · Cel:{' '}
-                    {presupuesto.user?.phone || presupuesto.issuerPhone || '—'}
-                  </div>
-                ) : (
-                  <div className="text-[11px] text-neutral-300">
-                    {companySettings?.ownerName || 'Pedro Espinosa Molina'} · CUIT: {companySettings?.cuitDni || '20-30405060-7'} · Tel: {companySettings?.phone || '3512477860'}
+                <div className="text-[11px] text-neutral-300">
+                  {companySettings?.ownerName || 'Pedro Espinosa Molina'} · CUIT: {companySettings?.cuitDni || '20-30405060-7'} · Tel: {companySettings?.phone || '3512477860'}
+                </div>
+                <div className="text-[11px] text-neutral-300">
+                  Email: {companySettings?.email || 'contacto@electrogroup.com.ar'} · {companySettings?.address || 'Córdoba, Argentina'}
+                </div>
+                {(presupuesto.user?.role === 'EMPLEADO' ||
+                  (Boolean(presupuesto.issuerName || presupuesto.issuerPhone) &&
+                    presupuesto.user?.role !== 'SUPERADMIN' &&
+                    Boolean(presupuesto.userId))) && (
+                  <div className="text-xs text-[#eab308] font-bold mt-0.5">
+                    Realizado por: {presupuesto.user?.name || presupuesto.issuerName}
+                    {(presupuesto.user?.phone || presupuesto.issuerPhone) &&
+                      ` · Cel: ${presupuesto.user?.phone || presupuesto.issuerPhone}`}
                   </div>
                 )}
               </div>
