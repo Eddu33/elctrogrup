@@ -581,40 +581,35 @@ export default function PresupuestoDetailPage({
 
   return (
     <div className="space-y-6 pb-20 max-w-5xl mx-auto">
-      {/* Top Navigation & Status Bar */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div className="flex items-center space-x-3">
+      {/* Top Navigation & Status Bar (3 clean stacked rows) */}
+      <div className="space-y-3">
+        {/* Renglón 1: Volver + Tipo de Documento + Fecha + Empleado */}
+        <div className="flex flex-wrap items-center gap-2.5">
           <Link
             href="/presupuestos"
-            className="p-2 rounded-lg bg-neutral-200/80 hover:bg-neutral-300 text-neutral-700 transition-colors"
+            className="p-2 rounded-lg bg-white/90 hover:bg-white border border-neutral-300 text-neutral-700 transition-colors shadow-xs"
+            title="Volver"
           >
-            <ArrowLeft className="w-5 h-5" />
+            <ArrowLeft className="w-4 h-4" />
           </Link>
-          <div>
-            <div className="flex items-center space-x-2">
-              <span className="text-xs font-bold text-amber-700 bg-amber-100 px-2 py-0.5 rounded">
-                {docType === 'FACTURA' ? 'Factura' : docType === 'RECIBO' ? 'Recibo' : 'Presupuesto'}
-              </span>
-              <span className="text-xs text-neutral-500">
-                {formatDate(presupuesto.date || presupuesto.createdAt)}
-              </span>
-              {(presupuesto.user?.role === 'EMPLEADO' ||
-                (Boolean(presupuesto.issuerName || presupuesto.issuerPhone) &&
-                  presupuesto.user?.role !== 'SUPERADMIN' &&
-                  Boolean(presupuesto.userId))) && (
-                <span className="text-xs font-bold text-neutral-800 bg-neutral-100 border border-neutral-200 px-2 py-0.5 rounded">
-                  {presupuesto.user?.name || presupuesto.issuerName} · Cel:{' '}
-                  {presupuesto.user?.phone || presupuesto.issuerPhone || '—'}
-                </span>
-              )}
-            </div>
-            <h1 className="text-2xl sm:text-3xl font-black text-neutral-900 tracking-tight mt-0.5">
-              {presupuesto.title}
-            </h1>
-          </div>
+          <span className="text-xs font-bold text-amber-800 bg-amber-100 border border-amber-200 px-2.5 py-1 rounded-lg">
+            {docType === 'FACTURA' ? 'Factura' : docType === 'RECIBO' ? 'Recibo' : 'Presupuesto'}
+          </span>
+          <span className="text-xs font-medium text-neutral-700 bg-white/80 border border-neutral-300/80 px-2.5 py-1 rounded-lg">
+            {formatDate(presupuesto.date || presupuesto.createdAt)}
+          </span>
+          {(presupuesto.user?.role === 'EMPLEADO' ||
+            (Boolean(presupuesto.issuerName || presupuesto.issuerPhone) &&
+              presupuesto.user?.role !== 'SUPERADMIN' &&
+              Boolean(presupuesto.userId))) && (
+            <span className="text-xs font-bold text-neutral-900 bg-white border border-neutral-300 px-2.5 py-1 rounded-lg shadow-xs">
+              {presupuesto.user?.name || presupuesto.issuerName} · Cel:{' '}
+              {presupuesto.user?.phone || presupuesto.issuerPhone || '—'}
+            </span>
+          )}
         </div>
 
-        {/* Action Buttons */}
+        {/* Renglón 2: Botones de estado, modificación y descarga */}
         <div className="flex flex-wrap items-center gap-2 print:hidden">
           {/* Status Dropdown */}
           <select
@@ -739,6 +734,11 @@ export default function PresupuestoDetailPage({
             <Trash2 className="w-4 h-4" />
           </button>
         </div>
+
+        {/* Renglón 3: Nombre del trabajo a realizar */}
+        <h1 className="text-2xl sm:text-3xl font-black text-neutral-900 tracking-tight pt-1">
+          {presupuesto.title}
+        </h1>
       </div>
 
       {/* Share notification toast */}
