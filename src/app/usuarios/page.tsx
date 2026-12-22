@@ -15,6 +15,8 @@ import {
   X,
   FolderOpen,
   Power,
+  Eye,
+  EyeOff,
 } from 'lucide-react';
 import { formatARS, formatDate } from '@/lib/utils';
 
@@ -45,6 +47,7 @@ export default function UsuariosPage() {
   const [formPhone, setFormPhone] = useState('');
   const [formUsername, setFormUsername] = useState('');
   const [formPassword, setFormPassword] = useState('');
+  const [showFormPassword, setShowFormPassword] = useState(false);
   const [formRole, setFormRole] = useState<'EMPLEADO' | 'SUPERADMIN'>('EMPLEADO');
   const [formError, setFormError] = useState('');
   const [savingForm, setSavingForm] = useState(false);
@@ -111,6 +114,7 @@ export default function UsuariosPage() {
     setFormPhone('');
     setFormUsername('');
     setFormPassword('');
+    setShowFormPassword(false);
     setFormRole('EMPLEADO');
     setFormError('');
     setShowForm(true);
@@ -122,6 +126,7 @@ export default function UsuariosPage() {
     setFormPhone(u.phone);
     setFormUsername(u.username);
     setFormPassword('');
+    setShowFormPassword(false);
     setFormRole(u.role);
     setFormError('');
     setShowForm(true);
@@ -340,14 +345,29 @@ export default function UsuariosPage() {
               <label className="block text-xs font-bold text-neutral-700 mb-1">
                 {editingUserId ? 'Nueva Contraseña (opcional)' : 'Contraseña *'}
               </label>
-              <input
-                type="password"
-                required={!editingUserId}
-                value={formPassword}
-                onChange={(e) => setFormPassword(e.target.value)}
-                placeholder={editingUserId ? 'Dejar vacío para no cambiar' : '••••••••'}
-                className="w-full px-3 py-2 border border-neutral-300 rounded-xl text-sm font-semibold focus:ring-2 focus:ring-amber-500 focus:outline-none"
-              />
+              <div className="relative">
+                <input
+                  type={showFormPassword ? 'text' : 'password'}
+                  required={!editingUserId}
+                  value={formPassword}
+                  onChange={(e) => setFormPassword(e.target.value)}
+                  placeholder={editingUserId ? 'Dejar vacío para no cambiar' : '••••••••'}
+                  className="w-full pl-3 pr-10 py-2 border border-neutral-300 rounded-xl text-sm font-semibold focus:ring-2 focus:ring-amber-500 focus:outline-none"
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowFormPassword((prev) => !prev)}
+                  aria-label={showFormPassword ? 'Ocultar contraseña' : 'Ver contraseña'}
+                  title={showFormPassword ? 'Ocultar contraseña' : 'Ver contraseña'}
+                  className="absolute right-2 top-1/2 -translate-y-1/2 p-1.5 rounded-lg text-neutral-500 hover:text-neutral-900 hover:bg-neutral-100 transition-colors"
+                >
+                  {showFormPassword ? (
+                    <EyeOff className="w-4 h-4" />
+                  ) : (
+                    <Eye className="w-4 h-4" />
+                  )}
+                </button>
+              </div>
             </div>
           </div>
 
